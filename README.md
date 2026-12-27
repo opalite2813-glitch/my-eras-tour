@@ -7,6 +7,9 @@
 - **轮次通胀**：每走完一整轮，通胀系数 +6%（上限 ×2.8），所有租金 / 过路费 / 交易价格同步放大
 - 每块地产归属用**正中央的圆形编号徽章（顶部高光）+ 整格品类色铺满**标出，房屋 / Encore 叠在徽章下方，和玩家卡编号一一对应
 - 完整规则：买地 / 盖房 / 收租 / Era 事件卡 / 后台等候（监狱）/ 抵押赎回 / 玩家交易 / 破产出局 / 房主重置
+- **3D 立体骰子**：真立方体（`preserve-3d` 六面 + 空间旋转 + 缓动落地），不是平面翻转
+- **统一底图**：大厅与对局界面共用 `background.jpg`，地块**纯色填充**（无渐变），品类色铺满整块
+- 事件弹窗（买地 / 升级 / 收租 / 抽卡）全部**等棋子走完停稳后**才弹出，居中显示
 - 移动端优先，320px 小屏无横向滚动，所有按钮 ≥ 44px，支持触摸操作
 
 ---
@@ -571,6 +574,129 @@ econIndex(room) = Math.min(inflationMax, inflationStart + room.rounds * inflatio
 - [x] 走完一圈 `rounds + 1`、通胀按 6% 递增、租金按通胀放大
 - [x] 320 / 390 / 768 / 1280 四档宽度：均无横向滚动条
 - [x] 抵押后该地产不收租、不可升级、不可交易，资产面板单独分组显示
+
+---
+
+## 14. v8 迭代：统一底图 + 真 3D 骰子 + 纯色地块 + 弹窗等棋子停稳
+
+本轮四条需求全部落在 `public/index.html`，`server.js` 一行未改（规则层不需要动）。
+
+### 14.1 需求与实现对照
+
+| # | 需求 | 实现方式 | 验收方式 |
+| - | --- | --- | --- |
+| 1 | 大厅与对局统一用 `background.jpg` | 底图一直挂在 `html` 上；把大厅 `#lobby` 的 `background:rgba(8,5,16,.55)` + `backdrop-filter:blur(6px)` 改成 `rgba(6,4,12,.34)` 并去掉模糊 | puppeteer 拦截 `/background.jpg` 注入测试图，大厅与牌桌都能看到同一张图 |
+| 2 | 3D 立方体骰子 | `.die-slot > .die3d > .cube > 6×.face`，`transform-style:preserve-3d` + 六个面 `translateZ(var(--dh))`，点数固定 9 格布局 | 截图确认翻滚中能同时看到 2~3 个面；落定后正面点数与掷出的数字一致 |
+| 3 | 地块纯色填充 | `.tfill{background:var(--tc)}` + `opacity:.62`（原为 `.3`），corner / event 格的 `linear-gradient` 换成纯色 `rgba()` | 截图逐格核对：整块底色 = 该专辑 / 功能色，无渐变 |
+| 4 | 弹窗等棋子走完再弹 | 新增 `App._animCount` 走格动画计数，`renderModals()` / `showFx()` 开头 `if (App._animCount > 0) return;` | 40ms 采样脚本断言：弹窗首帧晚于棋子停稳帧 |
+
+### 14.2 统一背景：大厅看起来"像另一个界面"的真凶
+
+底图本来就一直生效（v7 已挂到 `html`），问题是大厅自己又盖了一层 `rgba(8,5,16,.55)` + `blur(6px)`，视觉上像换了一套背景。
+
+```css
+/* v7：大厅自带一层重遮罩 + 模糊 */
+#lobby{background:rgba(8,5,16,.55);backdrop-filter:blur(6px)}
+/* v8：只留一层很淡的压暗，让瓷砖图透出来 */
+#lobby{background:rgba(6,4,12,.34);backdrop-filter:none}
+```
+
+`body::before` 的那层紫粉渐变遮罩保持不变，负责保证棋盘和文字对比度。
+
+### 14.3 真 3D 骰子（整段重写，替换原平面翻转）
+
+**结构**（由 `dieFacesHTML()` 生成）：
+
+```html
+<div class="die-slot"><div class="die3d"><div class="cube">
+  <div class="face f1">…9 个 pip…</div> … <div class="face f6">…</div>
+</div></div></div>
+```
+
+- `.die-slot`：定位 + 地面投影（`::after`，翻滚时变淡缩小 = 离地感）；
+- `.die3d`：整体颠簸 / 落地回弹（`diceHop`、`diceHopLand`）；
+- `.cube`：`transform-style:preserve-3d`，真正在空间里旋转；
+- `.face`：纯色 `#fbf7ff`、`backface-visibility:hidden`、`translateZ(var(--dh))` 配合 `rotateX/Y 90°/180°` 拼成立方体。
+
+**尺寸自适应**（跟着格子走，不写死 px）：
+
+```css
+.dice-row{--ds:clamp(26px, calc(var(--cell)*.78), 62px); --dh:calc(var(--ds)/2);
+          perspective:calc(var(--cell)*7); perspective-origin:50% 42%}
+```
+
+**关键 CSS**：
+
+```css
+.cube{transform-style:preserve-3d;transition:transform .95s cubic-bezier(.17,.86,.22,1)}
+.cube.spinning{transition:transform .11s linear}          /* 翻滚阶段用线性，不停顿 */
+.die-slot.rolling .die3d{animation:diceHop .52s infinite}
+.die-slot.land  .die3d{animation:diceHopLand .55s}
+```
+
+**关键 JS**：
+
+- `showDieFace(el, v, spins)`：`rotateX(rot[0]+360k+DIE_TILT_X) rotateY(rot[1]+360k+DIE_TILT_Y)` —— 用 `DIE_FACE_ROT` 把目标面转到正面，`DIE_TILT_X=-14 / DIE_TILT_Y=-19` 让静止时也能看到顶面与侧面（真 3D 观感，而不是正对着一个平面）；
+- `beginDiceRoll()`：加 `.rolling/.spinning`，每 110ms 随机 `rotateX(60~680)/rotateY(60~680)/rotateZ(-28~28)` 制造连续翻滚，1150ms 兜底落定；
+- `settleDice()`：去掉 `.rolling` → 强制重排 → 加 `.land` 播落地回弹 → `.cube` 换成 0.95s 缓动并 `showDieFace(cube, 点数, 2)`（多转两整圈减速停到目标面），1050ms 后清 `.land`。
+
+**踩过的坑**：`renderCenter()` 原来每次 state 渲染都会重建 `#board-center` 的 innerHTML，把正在转的 cube 状态冲掉（表现为骰子突然"跳"回正面）。v8 改成：**只有 `#board-center` 里没有 `.dice-row` 时才重建模板**，之后只更新 `.turn-name`、hint 文本和点数。
+
+可调参数：`--ds`（骰子尺寸）、`DIE_TILT_X / DIE_TILT_Y`（俯仰角）、`beginDiceRoll` 里的 110ms 与 1150ms、`settleDice` 的 `.95s / 1050ms`。
+
+### 14.4 地块纯色填充
+
+```css
+.tile{background:#171029}                       /* 去掉原来的 rgba + 渐变 */
+.tile .tfill{background:var(--tc);opacity:.62}  /* 品类色纯色铺满（原 .3） */
+.tile.special .tfill{opacity:.56}
+.tile.owned  .tfill{opacity:.5}                 /* 已购稍微压暗，让徽章更跳 */
+.tile.corner{background:rgba(255,214,120,.18)}  /* 角落：纯色，不用渐变 */
+.tile.event {background:rgba(165,107,255,.28)}
+.tile.corner .tfill,.tile.event .tfill{display:none}
+```
+
+### 14.5 弹窗必须等棋子停稳（`App._animCount` 门控）
+
+棋子逐格移动是 `setTimeout` 串起来的，期间服务端早已广播了"该你买地"的状态，所以弹窗会抢在棋子前面出现。修法：
+
+```js
+const STEP_MS = 110;                 // 每格动画时长
+
+// renderTokens()：开始逐格动画 → 计数 +1；走完最后一格 → 计数 -1 并补一次渲染
+App._animCount++;
+// …每格 setTimeout(tick, STEP_MS)，最后一格结束后：
+App._animCount--;
+if (App._animCount <= 0) { render(); showFx(App.room); }
+
+// 末尾兜底重算（防止玩家中途退出导致计数卡死）
+App._animCount = Object.keys(tokenEls).filter(id => tokenEls[id]._animating).length;
+
+// renderModals() / showFx() 开头
+if (App._animCount > 0) return;
+```
+
+因为 `showFx()` 里的 `return` 在读取事件之后、`fxInited` 判定之前，所以事件不会被吞掉，落地后会重放一次；`playCardAnim` 由 `showFx` 调用，抽卡动画同样被顺延。
+
+### 14.6 自测清单（v8）
+
+- [x] 大厅与对局界面共用同一张底图（拦 `/background.jpg` 注入测试图验证）
+- [x] 骰子翻滚时可见 2~3 个面、有地面投影与落地回弹；落定点数 = 掷出点数（`renderDie(die1,3)` / `renderDie(die2,5)` 逐一核对）
+- [x] 每个地块整块纯色填充，无渐变；角落与卡格同样是纯色
+- [x] 买地 / 抽卡 / 收租弹窗均在棋子停稳后出现（40ms 采样断言：移动 9 帧结束于 361ms，首个弹窗帧 402ms）
+- [x] 320px 与 1280px 两档宽度 `scrollWidth - clientWidth = 0`，无 `pageerror`
+- [x] 音乐开关、布局切换、归属徽章、自动流转回合等既有功能回归正常
+
+### 14.7 一条排障记录（避免下次再被自己坑）
+
+调试时截图总在页面右侧看到一块"半透明圆角矩形残影"，一度怀疑是 `backdrop-filter` 的重绘残留。逐层排查（`#modal-root` 子节点 = 0、`elementFromPoint` 命中 `#app`、全量扫描找不到对应 DOM）后确认：**那是测试用底图 `/tmp/bgtest.png` 自己画的粉色边框和 "BACKGROUND.JPG TEST" 字样**，换成纯色渐变底图后完全消失。
+
+顺带做的两处小加固（不影响观感）：
+
+1. `#card-stage` 空闲时 `visibility:hidden` 且 `backdrop-filter:none`，不再让一个全屏模糊层长期挂在页面里；
+2. `closeModal()` 先把 `backdrop-filter` 置 `none`，再下一帧移除节点，避免个别渲染后端在移除瞬间残留模糊层。
+
+> 如果你在自己的 `background.jpg` 上看到类似的"框"，先看看那张图本身有没有画框 :)
 
 ---
 

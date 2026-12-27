@@ -219,54 +219,73 @@ input:focus{border-color:var(--pink)}
   font-size:calc(var(--cell)*.34*var(--fs-k));font-weight:800;line-height:1.15;
   max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-.dice-row{display:flex;gap:8px;align-items:center;justify-content:center;margin:2px 0}
-.die{
-  width:calc(var(--cell)*.95);height:calc(var(--cell)*.95);
-  min-width:26px;min-height:26px;
-  display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
-  gap:2px;padding:4px;border-radius:8px;
-  background:linear-gradient(160deg,#fffdf8,#e8e0f5);
-  box-shadow:0 4px 12px rgba(0,0,0,.35);
+/* ==========================================================
+ * 3D 骰子（v8 重做）
+ *  - 真立方体：6 个面各自带固定点数，靠 rotateX / rotateY 把目标面转到正面
+ *  - 抛掷：外框上下颠簸 + 立方体三轴高速翻滚（短过渡，视觉是滚动）
+ *  - 落定：长缓动 + 回弹落点，把目标面稳稳转正
+ * ========================================================== */
+.dice-row{
+  --ds:clamp(26px, calc(var(--cell)*.78), 62px);
+  --dh:calc(var(--ds)/2);
+  display:flex;gap:calc(var(--cell)*.26);align-items:center;justify-content:center;
+  margin:2px 0;perspective:calc(var(--cell)*7);perspective-origin:50% 42%;
 }
-.die i{background:#2a1b3d;border-radius:50%;opacity:0}
-.die i.on{opacity:1}
-.die{
-  transform-style:preserve-3d;
-  transition:box-shadow .2s;
+.die-slot{
+  position:relative;display:flex;align-items:center;justify-content:center;
+  width:var(--ds);height:var(--ds);
+}
+/* 地面投影：抛起时变淡变小，落地时收一下 */
+.die-slot::after{
+  content:"";position:absolute;left:4%;right:4%;bottom:-18%;height:26%;
+  border-radius:50%;background:rgba(0,0,0,.55);filter:blur(4px);
+  opacity:.75;transition:opacity .18s ease,transform .18s ease;
+}
+.die-slot.rolling::after{opacity:.32;transform:scale(.78)}
+.die-slot.land::after{animation:diceShadow .5s ease}
+.die3d{position:relative;width:var(--ds);height:var(--ds);transform-style:preserve-3d}
+.die-slot.rolling .die3d{animation:diceHop .52s cubic-bezier(.36,.02,.36,1) infinite}
+.die-slot.land .die3d{animation:diceHopLand .55s cubic-bezier(.18,1.25,.4,1) 1}
+@keyframes diceHop{
+  0%{transform:translateY(0)}
+  36%{transform:translateY(-42%)}
+  72%{transform:translateY(2%)}
+  100%{transform:translateY(0)}
+}
+@keyframes diceHopLand{
+  0%{transform:translateY(-18%) scale(1.05)}
+  56%{transform:translateY(4%) scale(.94)}
+  100%{transform:translateY(0) scale(1)}
+}
+@keyframes diceShadow{
+  0%{opacity:.32;transform:scale(.8)}
+  58%{opacity:.8;transform:scale(1.1)}
+  100%{opacity:.75;transform:scale(1)}
+}
+.cube{
+  position:absolute;inset:0;transform-style:preserve-3d;
+  transition:transform .95s cubic-bezier(.17,.86,.22,1);
   will-change:transform;
-  position:relative;
 }
-/* 抛掷：抬升 + 三轴旋转 + 缩放回弹，模拟真实晃动 */
-.die.rolling{animation:diceTumble .46s cubic-bezier(.32,.06,.36,1) infinite}
-@keyframes diceTumble{
-  0%{transform:translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)}
-  22%{transform:translateY(-34%) rotateX(118deg) rotateY(58deg) rotateZ(-14deg) scale(1.07)}
-  48%{transform:translateY(6%) rotateX(226deg) rotateY(152deg) rotateZ(10deg) scale(.97)}
-  72%{transform:translateY(-20%) rotateX(312deg) rotateY(246deg) rotateZ(-7deg) scale(1.05)}
-  100%{transform:translateY(0) rotateX(360deg) rotateY(360deg) rotateZ(0deg) scale(1)}
+.cube.spinning{transition:transform .11s linear}
+/* 每个面：纯色底 + 内描边，六面都带固定点数 */
+.face{
+  position:absolute;inset:0;display:grid;
+  grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+  gap:2px;padding:12%;border-radius:15%;
+  background:#fbf7ff;
+  box-shadow:inset 0 0 0 1px rgba(20,10,35,.16),inset 0 -6px 12px rgba(120,90,160,.16);
+  backface-visibility:hidden;
 }
-/* 落定：快速回弹一次，配合点数一次性翻转，避免"数字硬跳" */
-.die.settle{animation:diceSettle .4s cubic-bezier(.2,1.5,.4,1)}
-@keyframes diceSettle{
-  0%{transform:scale(.88) rotateZ(-7deg)}
-  58%{transform:scale(1.1) rotateZ(3deg)}
-  100%{transform:scale(1) rotateZ(0deg)}
-}
-/* 点数翻转：滚动时每格点做一次缩放淡出淡入 */
-.die i{transition:opacity .09s ease,transform .09s ease}
-.die.rolling i{animation:pipFlip .16s linear infinite}
-@keyframes pipFlip{
-  0%{transform:scale(.55);opacity:.25}
-  60%{transform:scale(1.12);opacity:1}
-  100%{transform:scale(1);opacity:1}
-}
-/* 骰子下的投影，抛起来时变淡变宽 */
-.dice-row{perspective:420px}
-.die::after{
-  content:"";position:absolute;left:12%;right:12%;bottom:-7px;height:6px;border-radius:50%;
-  background:rgba(0,0,0,.45);filter:blur(3px);opacity:.7;transition:opacity .2s;
-}
-.die.rolling::after{opacity:.25}
+.face i{background:#2a1b3d;border-radius:50%;opacity:0}
+.face i.on{opacity:1}
+/* 前=1 后=6 右=3 左=4 上=2 下=5 */
+.face.f1{transform:translateZ(var(--dh))}
+.face.f6{transform:rotateY(180deg) translateZ(var(--dh))}
+.face.f3{transform:rotateY(90deg) translateZ(var(--dh))}
+.face.f4{transform:rotateY(-90deg) translateZ(var(--dh))}
+.face.f2{transform:rotateX(90deg) translateZ(var(--dh))}
+.face.f5{transform:rotateX(-90deg) translateZ(var(--dh))}
 .center-hint{
   font-size:calc(var(--cell)*.19);color:rgba(255,255,255,.55);line-height:1.35;
   padding:0 4px;max-height:2.6em;overflow:hidden;
@@ -293,7 +312,7 @@ input:focus{border-color:var(--pink)}
 .tile{
   position:relative;overflow:hidden;
   border-radius:6px;
-  background:rgba(18,12,30,.55);
+  background:#171029;                      /* 纯色底色（v8：不用渐变） */
   border:1px solid rgba(255,255,255,.12);
   display:flex;flex-direction:column;
   font-size:var(--tfs,calc(var(--cell)*.2));
@@ -304,13 +323,15 @@ input:focus{border-color:var(--pink)}
 /* 品类色铺满整格（低透明度，保证文字可读） */
 .tile .tfill{
   position:absolute;inset:0;z-index:0;pointer-events:none;
-  background:var(--tc,#8a7bb8);
-  opacity:.3;
+  background:var(--tc,#8a7bb8);            /* 品类色纯色铺满整格 */
+  opacity:.62;
   border-radius:5px;
 }
-.tile.special .tfill{opacity:.26}
-.tile.corner{background:linear-gradient(160deg,rgba(255,214,120,.2),rgba(255,255,255,.04));border-color:rgba(255,214,120,.38)}
-.tile.event{background:linear-gradient(160deg,rgba(165,107,255,.24),rgba(255,255,255,.04))}
+.tile.special .tfill{opacity:.56}
+.tile.corner{background:rgba(255,214,120,.18);border-color:rgba(255,214,120,.38)}
+.tile.corner .tfill{display:none}
+.tile.event{background:rgba(165,107,255,.28)}
+.tile.event .tfill{display:none}
 .tile.mine{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
 .tile.hit{animation:hit .7s ease}
 @keyframes hit{0%,100%{filter:none}40%{filter:brightness(1.7)}}
@@ -381,7 +402,7 @@ input:focus{border-color:var(--pink)}
 .tile.owned.special .obadge{top:56%}
 .tile.owned .tname{opacity:.95;margin-bottom:calc(var(--cell)*.5)}
 .tile.owned .tprice{display:none}
-.tile.owned .tfill{opacity:.22}
+.tile.owned .tfill{opacity:.5}
 .tile.mortgaged-tile .obadge{filter:grayscale(.75) brightness(.85)}
 
 /* 房屋：叠在徽章下方，金色；Encore 变成一条金色横条 */
@@ -530,7 +551,7 @@ input:focus{border-color:var(--pink)}
 #lobby{
   position:fixed;inset:0;z-index:60;
   display:flex;align-items:center;justify-content:center;padding:16px;
-  background:rgba(8,5,16,.55);backdrop-filter:blur(6px);
+  background:rgba(6,4,12,.34);      /* 只压暗，不用 blur：大厅和牌桌共用背景图 */
   overflow-y:auto;
 }
 .lobby-card{
@@ -613,10 +634,16 @@ input:focus{border-color:var(--pink)}
 #card-stage{
   position:fixed;inset:0;z-index:95;display:flex;align-items:center;justify-content:center;
   background:radial-gradient(circle at 50% 45%,rgba(64,32,108,.86),rgba(5,3,10,.94));
-  backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
-  opacity:0;pointer-events:none;transition:opacity .26s ease;
+  /* 【v8.1】空闲时彻底不参与绘制：visibility:hidden + 无 backdrop-filter，
+     否则 Chromium 会把 blur 图层留在合成结果里，关掉抽卡后出现半透明矩形残影 */
+  backdrop-filter:none;-webkit-backdrop-filter:none;
+  opacity:0;visibility:hidden;pointer-events:none;transition:opacity .26s ease,visibility 0s linear .26s;
 }
-#card-stage.show{opacity:1;pointer-events:auto}
+#card-stage.show{
+  opacity:1;visibility:visible;pointer-events:auto;
+  backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  transition:opacity .26s ease,visibility 0s;
+}
 .cs-deck{position:absolute;display:flex;align-items:center;justify-content:center}
 .cs-deck i{
   position:absolute;display:block;
@@ -1465,15 +1492,21 @@ function renderCenter() {
   const turnColor = c ? c.color : '#fff';
   const turnText = c ? (c.id === App.myId ? '轮到你' : c.name) : '—';
 
-  center.innerHTML =
-    '<div class="center-title">NOW PLAYING</div>' +
-    '<div class="turn-name" style="color:' + turnColor + '">' + escapeHtml(turnText) + '</div>' +
-    '<div class="dice-row">' +
-    '<div class="die" id="die1"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
-    '<div class="die" id="die2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
-    '</div>' +
-    '<div class="center-hint" id="center-hint"></div>' +
-    '<div class="auto-tip" id="auto-tip" style="display:none"></div>';
+  /* 只在「结构不对」时重建一次：每次 state 都重刷 innerHTML 会把 3D 骰子的
+     旋转状态一起冲掉，动画就会一顿一顿地重头开始 */
+  if (!center.querySelector('.dice-row')) {
+    center.innerHTML =
+      '<div class="center-title">NOW PLAYING</div>' +
+      '<div class="turn-name"></div>' +
+      '<div class="dice-row">' +
+      '<div class="die-slot" id="die1"><div class="die3d"><div class="cube">' + dieFacesHTML() + '</div></div></div>' +
+      '<div class="die-slot" id="die2"><div class="die3d"><div class="cube">' + dieFacesHTML() + '</div></div></div>' +
+      '</div>' +
+      '<div class="center-hint" id="center-hint"></div>' +
+      '<div class="auto-tip" id="auto-tip" style="display:none"></div>';
+  }
+  const nameEl = center.querySelector('.turn-name');
+  if (nameEl) { nameEl.textContent = turnText; nameEl.style.color = turnColor; }
 
   if (!App.rollAnim) {
     const d = room.dice || [1, 1];
@@ -1615,6 +1648,8 @@ function playCardAnim(ev) {
 function showFx(room) {
   const e = room && room.lastEvent;
   if (!e || !e.at) return;
+  /* 【v8】走格动画期间先不播横幅/抽卡动画，落地后由渲染回调重新触发 */
+  if (App._animCount > 0) return;
   /* 首帧只用来对齐基线：老事件不补弹。开局那一刻先对齐一次，
      之后第一次抽卡/收租就能正常弹出，不会被吞掉 */
   if (!fxInited) { fxInited = true; lastFxAt = e.at; return; }
@@ -1658,12 +1693,50 @@ function showFx(room) {
   if (text) pushFx(text, cls);
 }
 
+/* ---------- 3D 骰子（v8）----------
+ * 立方体六个面预先画好固定点数（f1=1 … f6=6），
+ * 换点数只是把对应面「转」到正面，不再重画点数。
+ */
+const DIE_PIPS = {
+  1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
+};
+/* 让某个面朝前所需的 rotateX / rotateY（度数） */
+const DIE_FACE_ROT = {
+  1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180],
+};
+
+function dieFacesHTML() {
+  let html = '';
+  for (let v = 1; v <= 6; v += 1) {
+    let cells = '';
+    for (let i = 0; i < 9; i += 1) cells += '<i class="' + (DIE_PIPS[v].includes(i) ? 'on' : '') + '"></i>';
+    html += '<div class="face f' + v + '">' + cells + '</div>';
+  }
+  return html;
+}
+
+function cubeOf(el) {
+  if (!el) return null;
+  return el.classList && el.classList.contains('cube') ? el : el.querySelector('.cube');
+}
+
+/** 把骰子转到 v 点（spins = 额外整圈数，让落定看起来还在转） */
+/* 静止时也不完全正面朝人：带一点俯视 + 侧视，才看得出是立方体 */
+const DIE_TILT_X = -14;
+const DIE_TILT_Y = -19;
+
+function showDieFace(el, v, spins) {
+  const cube = cubeOf(el);
+  if (!cube) return;
+  const rot = DIE_FACE_ROT[v] || DIE_FACE_ROT[1];
+  const k = spins || 0;
+  cube.style.transform =
+    'rotateX(' + (rot[0] + 360 * k + DIE_TILT_X) + 'deg) ' +
+    'rotateY(' + (rot[1] + 360 * k + DIE_TILT_Y) + 'deg)';
+}
+
 function renderDie(el, v) {
-  const pips = {
-    1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
-  }[v] || [4];
-  const cells = el.children;
-  for (let i = 0; i < 9; i += 1) cells[i].className = pips.includes(i) ? 'on' : '';
+  showDieFace(el, v || 1, 0);
 }
 
 function renderActions() {
@@ -1773,6 +1846,8 @@ function placeToken(el, pos, idx) {
   el.style.transform = 'translate(' + (t.x - size / 2) + 'px,' + (t.y - size / 2) + 'px)';
 }
 
+const STEP_MS = 110;                 /* 棋子每走一格的耗时（毫秒） */
+
 function renderTokens(instant) {
   const room = App.room;
   if (!room) return;
@@ -1811,6 +1886,7 @@ function renderTokens(instant) {
         return;
       }
       el._animating = true;
+      App._animCount = (App._animCount || 0) + 1;
       let i = 0;
       const tick = () => {
         i += 1;
@@ -1818,9 +1894,16 @@ function renderTokens(instant) {
         el._pos = pos;
         placeToken(el, pos, idx);
         if (i < steps) {
-          setTimeout(tick, 110);
+          setTimeout(tick, STEP_MS);
         } else {
           el._animating = false;
+          App._animCount = Math.max(0, (App._animCount || 1) - 1);
+          /* 棋子真正停稳之后才允许弹窗：这里补一次渲染，
+             让买地 / 升级 / 交租 / 抽卡等弹窗与动画排队出场 */
+          if (!App._animCount) {
+            render();
+            if (App.room) showFx(App.room);
+          }
         }
       };
       setTimeout(tick, 20);
@@ -1833,6 +1916,10 @@ function renderTokens(instant) {
       delete tokenEls[id];
     }
   });
+
+  /* 以实际还在动的棋子为准重算一次，防止玩家中途退出导致计数卡住、
+     弹窗永远不出来 */
+  App._animCount = Object.keys(tokenEls).filter((id) => tokenEls[id]._animating).length;
 }
 
 window.addEventListener('resize', () => renderTokens(true));
@@ -1868,7 +1955,12 @@ function closeModal(el) {
   setTimeout(syncFxVisibility, 0);
   const target = el || modalStack[modalStack.length - 1];
   if (!target) return;
-  target.remove();
+  /* 【v8.1】先卸掉 backdrop-filter 再移除节点：直接 remove 时 Chromium 可能把
+     模糊后的画面留在合成层，表现为页面上一块半透明矩形残影 */
+  target.style.backdropFilter = 'none';
+  target.style.webkitBackdropFilter = 'none';
+  target.style.background = 'transparent';
+  requestAnimationFrame(() => requestAnimationFrame(() => target.remove()));
   const i = modalStack.indexOf(target);
   if (i >= 0) modalStack.splice(i, 1);
   $('modal-root').style.pointerEvents = modalStack.length ? 'auto' : 'none';
@@ -1886,6 +1978,8 @@ let lastModalKey = '';
 function renderModals() {
   const room = App.room;
   if (!room) return;
+  /* 【v8】棋子还在走格时不弹任何弹窗：等停稳那一刻由 renderTokens 回调补渲染 */
+  if (App._animCount > 0) return;
 
   let key = '';
   if (room.phase === 'over') key = 'over:' + room.winnerId;
@@ -2535,40 +2629,63 @@ $('roomcode').addEventListener('input', (e) => {
  * 服务端结果回来（或 950ms 兜底）→ 落定回弹，显示真实点数。
  */
 function beginDiceRoll() {
-  const els = [$('die1'), $('die2')].filter(Boolean);
-  if (!els.length) return;
+  const slots = [$('die1'), $('die2')].filter(Boolean);
+  if (!slots.length) return;
   App.rollAnim = true;
   clearInterval(App._rollFaceTimer);
   clearTimeout(App._rollSettleTimer);
-  els.forEach((el) => {
-    el.classList.remove('settle');
-    el.classList.add('rolling');
+
+  slots.forEach((slot) => {
+    const cube = cubeOf(slot);
+    slot.classList.remove('land');
+    slot.classList.add('rolling');
+    if (cube) cube.classList.add('spinning');
   });
-  // 翻滚期间点数乱跳
-  App._rollFaceTimer = setInterval(() => {
-    els.forEach((el) => renderDie(el, 1 + Math.floor(Math.random() * 6)));
-  }, 62);
-  // 兜底：900ms 后无论有没有新状态都落定
-  App._rollSettleTimer = setTimeout(() => settleDice(), 900);
+
+  /* 高速翻滚：每 110ms 换一个三维姿态。因为 .spinning 的 transition 只有 0.11s，
+     视觉上就是连续滚动，而不是一格一格跳 */
+  const spin = () => {
+    slots.forEach((slot) => {
+      const cube = cubeOf(slot);
+      if (!cube) return;
+      const rx = Math.round(60 + Math.random() * 620);
+      const ry = Math.round(60 + Math.random() * 620);
+      const rz = Math.round(-28 + Math.random() * 56);
+      cube.style.transform = 'rotateX(' + rx + 'deg) rotateY(' + ry + 'deg) rotateZ(' + rz + 'deg)';
+    });
+  };
+  spin();
+  App._rollFaceTimer = setInterval(spin, 110);
+
+  /* 兜底：1.15s 后即使没收到服务端状态也落定 */
+  App._rollSettleTimer = setTimeout(() => settleDice(), 1150);
 }
 
 function settleDice(diceOverride) {
-  const els = [$('die1'), $('die2')].filter(Boolean);
   clearInterval(App._rollFaceTimer);
   clearTimeout(App._rollSettleTimer);
-  if (!els.length) return;
-  els.forEach((el) => {
-    el.classList.remove('rolling');
-    el.classList.add('settle');
-  });
+  const slots = [$('die1'), $('die2')].filter(Boolean);
+  if (!slots.length) return;
+
   const d = diceOverride || (App.room && App.room.dice) || [1, 1];
-  renderDie(els[0], d[0]);
-  if (els[1]) renderDie(els[1], d[1]);
+
+  slots.forEach((slot, i) => {
+    const cube = cubeOf(slot);
+    slot.classList.remove('rolling');
+    void slot.offsetWidth;               /* 强制重排，让 .land 动画从头播放 */
+    slot.classList.add('land');
+    if (cube) {
+      cube.classList.remove('spinning');  /* 换回 0.95s 的缓动过渡 */
+      /* 多转两整圈再停，落定过程才有「逐渐减速」的物理感 */
+      showDieFace(cube, d[i] || 1, 2);
+    }
+  });
+
   blip('dice');
   setTimeout(() => {
-    els.forEach((el) => el.classList.remove('settle'));
+    slots.forEach((slot) => slot.classList.remove('land'));
     App.rollAnim = false;
-  }, 420);
+  }, 1050);
 }
 
 $('btn-roll').onclick = () => {
