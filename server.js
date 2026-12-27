@@ -30,10 +30,10 @@ const RULES = {
   mortgageInterest: 0.12, // 赎回利息（12%）
   houseCostFactor: 0.7, // 每级升级费 = 地价 × 该系数
   mortgageFactor: 0.5, // 抵押可得现金 = 地价 × 该系数
-  maxHouses: 5, // 0~4 栋房，5 = Encore 场馆
-  // 租金倍数：[无房, 1房, 2房, 3房, 4房, Encore]
+  maxHouses: 3, // 【v9】满级 3 级：0=已购未升级(音符) / 1=磁带 / 2=CD / 3=黑胶唱片
+  // 租金倍数：[无房, 1级, 2级, 3级]
   // 基础租金 = 售价 × 0.5（满足"租金 ≥ 售价一半"），之后每级同步抬高
-  rentFactors: [0.5, 0.95, 1.5, 2.2, 3.0, 4.0],
+  rentFactors: [0.5, 0.95, 1.5, 2.2],
 
   /* ---------- 【v7】通胀：按「轮次」递增，不再看玩家总资产 ----------
    * 每走完一整圈（所有存活玩家都行动过一次）→ 通胀系数 +inflationStep。
@@ -41,8 +41,8 @@ const RULES = {
    *   ×1.00 → ×1.06 → ×1.12 → …
    */
   inflationStart: 1,
-  inflationStep: 0.06, // 每轮 +6%
-  inflationMax: 2.8, // 上限，避免后期租金失控
+  inflationStep: 0.02, // 【v9】每完成一整轮只 +2%（v7 是 +6%，涨太快）
+  inflationMax: 2.4, // 上限，避免后期租金失控
 
   /* ---------- 【v7】6 类功能地产的费用系数（费用 = 售价 × 系数） ---------- */
   dutyfreeFeeFactor: 0.5, // 免税港：通行费
@@ -62,24 +62,28 @@ const RULES = {
     ? Number(process.env.AUTO_ADVANCE_MS)
     : 1500,
 };
+/** 【v9】房屋等级文案：0=音符（已购未升级）→ 1=磁带 → 2=CD → 3=黑胶唱片 */
+const LEVEL_LABEL = ['音符', '磁带', 'CD', '黑胶唱片'];
+
 /* ============================================================
- * 【可修改区 2】专辑（地产分组）—— 同一组集齐才能盖房
+ * 【可修改区 2】专辑（地产分组）
  * ============================================================ */
 const GROUPS = {
   /* 【v7】棋盘收敛为 28 格，保证每格够大、长曲目名能完整显示。
      5 张专辑 × 2 首 = 10 块普通住宅，集齐同专辑两块即可盖房。 */
-  red: { label: 'Red', color: '#d3463a' },
-  n1989: { label: '1989', color: '#4aa3df' },
-  reputation: { label: 'reputation', color: '#8b7bb8' },
-  lover: { label: 'Lover', color: '#ff8fc7' },
-  midnights: { label: 'Midnights', color: '#4a63c8' },
+  /* 【v9】统一改成「偏暖、偏明亮」的纯色（地块整块铺满，不用渐变） */
+  red: { label: 'Red', color: '#e4572e' },
+  n1989: { label: '1989', color: '#f4a259' },
+  reputation: { label: 'reputation', color: '#b34a6b' },
+  lover: { label: 'Lover', color: '#ff8fa3' },
+  midnights: { label: 'Midnights', color: '#c9a227' },
 
   // 6 类功能地产各自一套配色（凑不成「全套」，所以不能盖房）
-  dutyfree: { label: '免税港', color: '#3fc7a8' },
-  studio: { label: '录音室', color: '#ffb347' },
-  venue: { label: '演出场馆', color: '#c05cff' },
-  portal: { label: '随机传送站', color: '#39d0ff' },
-  hotel: { label: '专属酒店', color: '#ff6b81' },
+  dutyfree: { label: '免税港', color: '#14b8a6' },
+  studio: { label: '录音室', color: '#fb8500' },
+  venue: { label: '演出场馆', color: '#e0437c' },
+  portal: { label: '随机传送站', color: '#38bdf8' },
+  hotel: { label: '专属酒店', color: '#ef476f' },
   lottery: { label: '抽奖套房', color: '#ffd166' },
 };
 /* ============================================================
@@ -410,14 +414,16 @@ function groupHasMortgage(room, group) {
 
 /** 判断某块地产现在能不能盖房，返回 { ok, cost, reason } */
 function canUpgradeTile(room, player, tile, st) {
+  /* 【v9】升级规则重写：
+   *  - 唯一触发场景：玩家棋子重新走到「自己已购买」的地产上（服务端 resolveTile 调用）
+   *  - 取消「必须集齐同专辑全套」的限制，单块地也能升
+   *  - 满级 3 级（0=音符 / 1=磁带 / 2=CD / 3=黑胶唱片）
+   *  - 资产面板不再提供升级入口（server 也移除了 game:upgrade 事件）
+   */
   if (!tile || tile.type !== 'property') return { ok: false, reason: '功能地产不能盖房' };
   if (!st || st.owner !== player.id) return { ok: false, reason: '这不是你的地产' };
-  if (st.mortgaged) return { ok: false, reason: '抵押中的地产不能盖房' };
-  if ((st.houses || 0) >= RULES.maxHouses) return { ok: false, reason: '已经是 Encore 场馆，满级了' };
-  if (!ownsWholeGroup(room, player.id, tile.group)) {
-    return { ok: false, reason: `集齐 ${tile.groupLabel} 全套才能盖房` };
-  }
-  if (groupHasMortgage(room, tile.group)) return { ok: false, reason: '该系列有地产在抵押中' };
+  if (st.mortgaged) return { ok: false, reason: '抵押中的地产不能升级' };
+  if ((st.houses || 0) >= RULES.maxHouses) return { ok: false, reason: '已经是黑胶唱片（满级 3 级）' };
   const cost = scaled(room, tile.houseCost);
   if (player.money < cost) return { ok: false, reason: `资金不足（需要 $${cost}）` };
   return { ok: true, cost };
@@ -429,7 +435,7 @@ function upgradeTile(room, player, tile, st) {
   if (!chk.ok) return { ok: false, error: chk.reason };
   player.money -= chk.cost;
   st.houses += 1;
-  const label = st.houses === RULES.maxHouses ? 'Encore 场馆' : `${st.houses} 栋房`;
+  const label = LEVEL_LABEL[st.houses] || `${st.houses} 级`;
   pushLog(room, `${player.name} 把《${tile.name}》升级为${label}，花费 $${chk.cost}`);
   settleDebtIfPossible(room);
   return { ok: true, cost: chk.cost };
@@ -454,6 +460,7 @@ function publicState(room) {
     turn: room.turn,
     phase: room.phase,
     dice: room.dice,
+    rollSeq: room.rollSeq || 0, // 【v9】掷骰序号（前端每次变化都重播「点数动画 → 移动」）
     tiles: room.tiles,
     players: room.players.map((p) => ({
       id: p.id,
@@ -485,6 +492,7 @@ function publicState(room) {
     trade: room.trade,
     winnerId: room.winnerId,
     lastEvent: room.lastEvent,
+    lastCard: room.lastCard || null, // 【v9】抽卡动画独立事件（不会被落格结果覆盖）
     advanceAt: room.advanceAt || null, // 服务端排定的「下一位」时间戳
     autoAdvanceMs: RULES.autoAdvanceMs,
     log: room.log.slice(-40),
@@ -693,7 +701,7 @@ function canAutoAdvance(room) {
 function scheduleAdvance(room) {
   clearAdvanceTimer(room);
   if (!canAutoAdvance(room)) return;
-  const cardWait = room.lastEvent && room.lastEvent.kind === 'card' ? RULES.cardAnimMs : 0;
+  const cardWait = room.lastCard && Date.now() - room.lastCard.at < 400 ? RULES.cardAnimMs : 0;
   const delay = Math.max(0, RULES.autoAdvanceMs, cardWait);
   room.advanceAt = Date.now() + delay;
   room._advanceTimer = setTimeout(() => {
@@ -977,6 +985,16 @@ function drawCard(room, player, deck) {
   else if (e.type === 'payAll') shownAmount = scaled(room, e.amount);
 
   pushLog(room, `🎴 ${player.name} 抽到${useLuck ? '好运卡' : '厄运卡'}：${card.title} — ${card.text}`);
+  /* 【v9】lastCard 独立于 lastEvent：抽到「后退 3 格」这类会移动的卡时，
+     后续 resolveTile 会覆盖 lastEvent，前端就看不到洗牌/翻牌动画了 */
+  room.lastCard = {
+    at: Date.now(),
+    playerId: player.id,
+    deck: useLuck ? 'luck' : 'unluck',
+    title: card.title,
+    body: card.text,
+    delta: 0,
+  };
   room.lastEvent = {
     tileId: player.pos,
     at: Date.now(),
@@ -992,6 +1010,7 @@ function drawCard(room, player, deck) {
     text: `${card.title}：${card.text}`,
   };
 
+  room.lastCard.delta = delta;
   if (e.type === 'money') {
     if (delta >= 0) player.money += delta;
     else pay(room, player, -delta, null);
@@ -1034,12 +1053,12 @@ function drawCard(room, player, deck) {
     // 找一处最便宜的可升级地产，免费升一级
     const owned = tilesOf(room, player.id)
       .map((id) => ({ id, tile: BOARD[id], st: room.tiles[id] }))
-      .filter((x) => x.tile.type === 'property' && !x.st.mortgaged && x.st.houses < RULES.maxHouses && ownsWholeGroup(room, player.id, x.tile.group))
+      .filter((x) => x.tile.type === 'property' && !x.st.mortgaged && x.st.houses < RULES.maxHouses)
       .sort((a, b) => a.st.houses - b.st.houses || a.tile.price - b.tile.price);
     if (owned.length) {
       const t = owned[0];
       t.st.houses += 1;
-      room.lastEvent.text = `《${t.tile.name}》免费升级为 ${t.st.houses === RULES.maxHouses ? 'Encore 场馆' : t.st.houses + ' 栋房'}`;
+      room.lastEvent.text = `《${t.tile.name}》免费升级为 ${LEVEL_LABEL[t.st.houses] || t.st.houses + ' 级'}`;
       pushLog(room, `🎁 ${player.name} 的《${t.tile.name}》免费升级到 ${t.st.houses} 级`);
     } else {
       player.money += 120;
@@ -1093,6 +1112,7 @@ function doRoll(room, player) {
   const d1 = 1 + Math.floor(Math.random() * 6);
   const d2 = 1 + Math.floor(Math.random() * 6);
   room.dice = [d1, d2];
+  room.rollSeq = (room.rollSeq || 0) + 1; // 【v9】掷骰序号：前端动画时序靠它对齐
   const isDouble = d1 === d2;
   const total = d1 + d2;
 
@@ -1433,19 +1453,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  /* ---- 升级房产 ---- */
-  socket.on('game:upgrade', ({ tileId } = {}) => {
-    const { room, player } = ctx(socket);
-    if (!room || !player) return;
-    const tile = BOARD[tileId];
-    const st = room.tiles[tileId];
-    if (!tile || !st || !st.owner) return;
-    if (tile.type !== 'property') return fail(socket, '功能地产不能盖房升级');
-    if (st.owner !== player.id) return fail(socket, '这不是你的地产');
-    const res = upgradeTile(room, player, tile, st);
-    if (!res.ok) return fail(socket, res.error);
-    broadcast(room);
-  });
+  /* ---- 【v9】game:upgrade 已下线：升级只能在「棋子走到自己的地产」时通过弹窗触发 ---- */
 
   /* ---- 落到自己地产时的升级询问：accept=true 盖房 / false 放弃 ---- */
   socket.on('game:upgradeDecision', ({ accept } = {}) => {

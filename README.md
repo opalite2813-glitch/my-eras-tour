@@ -7,7 +7,9 @@
 - **轮次通胀**：每走完一整轮，通胀系数 +6%（上限 ×2.8），所有租金 / 过路费 / 交易价格同步放大
 - 每块地产归属用**正中央的圆形编号徽章（顶部高光）+ 整格品类色铺满**标出，房屋 / Encore 叠在徽章下方，和玩家卡编号一一对应
 - 完整规则：买地 / 盖房 / 收租 / Era 事件卡 / 后台等候（监狱）/ 抵押赎回 / 玩家交易 / 破产出局 / 房主重置
-- **3D 立体骰子**：真立方体（`preserve-3d` 六面 + 空间旋转 + 缓动落地），不是平面翻转
+- **3D 立体骰子**：真立方体（`preserve-3d` 六面 + 逐帧空间旋转 + 缓动落地），不是平面翻转
+- **掷骰时序**：骰子落定 → 屏幕中央涂鸦黑白点数 → 棋子移动 → 停稳后再弹窗
+- **房屋等级 3 级**：已购 ♪ 音符 → 磁带 → CD → 黑胶唱片；只能在「踩到自己的地产」时升级
 - **统一底图**：大厅与对局界面共用 `background.jpg`，地块**纯色填充**（无渐变），品类色铺满整块
 - 事件弹窗（买地 / 升级 / 收租 / 抽卡）全部**等棋子走完停稳后**才弹出，居中显示
 - 移动端优先，320px 小屏无横向滚动，所有按钮 ≥ 44px，支持触摸操作
@@ -697,6 +699,181 @@ if (App._animCount > 0) return;
 2. `closeModal()` 先把 `backdrop-filter` 置 `none`，再下一帧移除节点，避免个别渲染后端在移除瞬间残留模糊层。
 
 > 如果你在自己的 `background.jpg` 上看到类似的"框"，先看看那张图本身有没有画框 :)
+
+---
+
+## 15. v9 迭代：升级规则重做 / 等级图标 / 涂鸦点数 / 暖色纯色地块 / 功能地产复检
+
+本轮改动同时落在 `server.js`（规则）与 `public/index.html`（渲染、动画、样式）。
+
+### 15.1 需求与实现对照
+
+| # | 需求 | 实现 | 验收 |
+| - | --- | --- | --- |
+| 1 | 关闭资产面板升级入口、取消「集齐同色」限制、满级 3 级 | `assetsHTML()` 删掉 `data-up` 按钮；`showTileInfo()` 只留提示文案；服务端删除 `game:upgrade` 事件；`canUpgradeTile()` 去掉 `ownsWholeGroup` 与系列抵押判断；`RULES.maxHouses = 3` | 只拥有 Red 一块地也能升级；资产面板/地块详情均无升级按钮 |
+| 2 | 骰子转动更流畅 | 翻滚改成 `requestAnimationFrame` 逐帧推进角度，`.cube.spinning{transition:none}`；落定再切回 0.95s 缓动 + 多转两圈 | 四帧连拍：翻滚中同时可见 2~3 个面，落定点数与 `state.dice` 一致 |
+| 3 | 通胀降速 | `inflationStep: 0.06 → 0.02`（每整轮 +2%），上限 2.8 → 2.4 | 顶栏胶囊 `通胀 ×1.00`；走完一圈只 +0.02 |
+| 4 | 移除背景紫色滤镜 | 删除 `body::before` 的紫粉渐变与 `backdrop-filter`，底图原样显示 | 注入纯色渐变测试图，界面透出的就是原图颜色 |
+| 5 | 点数动画 → 移动 → 弹窗 的时序 | 见 15.6 | 采样：点数 1.34s 出现 → 2.31s 开始移动 → 3.20s 弹窗 |
+| 6 | 地块纯色 + 暖色系 + 等级图标 | `.tfill` 纯色 `opacity:.86`；配色整体换暖；`obadge` 圆形徽章换成 `ownmark` + 内联 SVG 图标 | 截图逐格核对：音符 / 磁带 / CD / 黑胶 四档可辨 |
+| 7 | 功能地产效果重写/修复 | 逐个复检 6 类效果，修掉「抽卡动画被落格结果覆盖」的真 bug（`lastCard`） | 真实对局：收费、版税、分成、传送、休息、抽卡全部命中 |
+
+### 15.2 升级规则（唯一入口）
+
+```js
+// server.js
+maxHouses: 3,                                  // 0=音符 1=磁带 2=CD 3=黑胶唱片
+const LEVEL_LABEL = ['音符', '磁带', 'CD', '黑胶唱片'];
+
+function canUpgradeTile(room, player, tile, st) {
+  if (!tile || tile.type !== 'property') return { ok: false, reason: '功能地产不能盖房' };
+  if (!st || st.owner !== player.id)     return { ok: false, reason: '这不是你的地产' };
+  if (st.mortgaged)                      return { ok: false, reason: '抵押中的地产不能升级' };
+  if ((st.houses || 0) >= RULES.maxHouses) return { ok: false, reason: '已经是黑胶唱片（满级 3 级）' };
+  const cost = scaled(room, tile.houseCost);
+  if (player.money < cost) return { ok: false, reason: `资金不足（需要 $${cost}）` };
+  return { ok: true, cost };
+}
+```
+
+- **触发点只剩一个**：`resolveTile()` → 玩家落在自己的地产 → `pendingUpgrade` → 前端居中弹窗 → `game:upgradeDecision`。
+- 服务端 `game:upgrade` 事件已整体删除，前端也没有任何按钮能绕过这条路径。
+- 集齐同专辑、系列抵押这两个限制一并去掉，单块地随时可以升（只要踩到）。
+
+### 15.3 骰子：从「每 110ms 跳一格」到逐帧连续旋转
+
+```js
+// 每帧按 60fps 归一化推进角度，两颗骰子速度不同，看起来像真的在桌上滚
+const DIE_SPIN = [{ x: 7.2, y: 5.4, z: 1.6 }, { x: -6.1, y: 6.8, z: -2.1 }];
+const dt = Math.min(3, Math.max(.4, (now - last) / 16.7));
+rot.x += k.x * dt; rot.y += k.y * dt; rot.z += k.z * dt;
+cube.style.transform = `rotateX(${rot.x}deg) rotateY(${rot.y}deg) rotateZ(${rot.z}deg)`;
+```
+
+`.cube.spinning{transition:none}` 保证逐帧赋值不打架；落定时摘掉 `.spinning`、加 `.land` 播落地回弹，再用 `.95s cubic-bezier(.17,.86,.22,1)` + `showDieFace(cube, 点数, 2)` 多转两整圈减速停到目标面。
+
+### 15.4 通胀
+
+```js
+inflationStart: 1, inflationStep: 0.02, inflationMax: 2.4
+// econIndex = min(2.4, 1 + rounds * 0.02)
+```
+
+仍按「走完一整圈（下一顺位回到首个存活座位）」计一轮，只是每轮从 +6% 降到 +2%，约 70 轮才到上限。
+
+### 15.5 背景：原图直出
+
+```css
+/* v8 之前：紫粉渐变 + 径向高光压在 background.jpg 上 */
+body::before{ /* …radial-gradient × 2 + linear-gradient… */ }
+/* v9 */
+body::before{content:none;display:none}
+```
+
+文字/棋盘的对比度改为由格子自身的纯色填充保证（见 15.7）。
+
+### 15.6 事件时序：点数 → 移动 → 弹窗
+
+服务端每次掷骰把 `room.rollSeq + 1` 放进 state，所有客户端据此对齐节奏：
+
+```js
+const ROLL_T_MS = 1150;      // 骰子翻滚
+const NUM_T_MS = 1000;       // 涂鸦点数停留
+const MODAL_DELAY_MS = 320;  // 棋子停稳 → 弹窗 的缓冲
+
+// render()：rollSeq 变化就重排一次完整序列
+startRollSequence(room);
+//   0ms      beginDiceRoll()        翻滚
+//   1150ms   settleDice()           落定回弹
+//   1290ms   showRollNumber()       屏幕正中央涂鸦黑白点数（3 + 4 / 7）
+//   2290ms   App._moveHold = false  棋子开始逐格移动（STEP_MS = 110/格）
+//   走完     App._modalReadyAt = now + 320
+//   +320ms   renderModals() / showFx() 才允许弹买地 / 升级 / 抽卡
+```
+
+门控函数（`renderModals` 与 `showFx` 共用，不满足就 140ms 后重试）：
+
+```js
+function fxGateOpen() {
+  if (App._moveHold) return false;                                  // 点数还没播完
+  if (App._numShowing) return false;                                // 涂鸦点数还在屏幕中央
+  if (App._animCount > 0) return false;                             // 棋子还在走格
+  if (App._modalReadyAt && Date.now() < App._modalReadyAt) return false; // 停稳后的缓冲
+  return true;
+}
+```
+
+另有两道保险：`rollSeq` 首帧只对齐基线（避免开局用初始 `[1,1]` 播一次假点数）；序列启动 4.2s 后强制解封，切后台回来也不会把棋子冻住。
+
+### 15.7 地块：暖色纯色 + 等级图标
+
+配色（`server.js` → `GROUPS`，整块纯色铺满，无渐变）：
+
+| 分组 | 色值 | 分组 | 色值 |
+| --- | --- | --- | --- |
+| Red | `#e4572e` | 免税港 | `#14b8a6` |
+| 1989 | `#f4a259` | 录音室 | `#fb8500` |
+| reputation | `#b34a6b` | 演出场馆 | `#e0437c` |
+| Lover | `#ff8fa3` | 随机传送站 | `#38bdf8` |
+| Midnights | `#c9a227` | 专属酒店 | `#ef476f` |
+| | | 抽奖套房 | `#ffd166` |
+
+```css
+.tile{background:#171029}
+.tile .tfill{background:var(--tc);opacity:.86}     /* 纯色铺满，禁止渐变 */
+.tile.owned .tfill{opacity:.72}
+```
+
+等级图标（`levelIconSVG(n)` 内联 SVG，`currentColor` 上色，缩放不糊）：
+
+| 等级 | 图标 | 含义 |
+| --- | --- | --- |
+| 0 | ♪ 音符 | 已购买、未升级 |
+| 1 | 磁带 | 1 级 |
+| 2 | CD | 2 级 |
+| 3 | 黑胶唱片 | 3 级（满级） |
+
+徽章结构：`.ownmark`（深色圆角底 + 玩家色描边）内嵌 `.lvicon`（SVG）与 `.ownnum`（右上角玩家编号，颜色 = 玩家色），停在格子底部居中；`.tname` 预留 `margin-bottom: .44 cell`，保证长曲名（如 *I Knew You Were Trouble*）三级字号下 3 行仍完整显示。
+
+### 15.8 功能地产复检（这轮的真 bug）
+
+服务端 6 类效果本身是通的，但**「抽到会移动的卡」时动画会被吞**：`drawCard()` 先写 `lastEvent.kind='card'`，紧接着卡牌效果 `moveBy(-3)` → `resolveTile()` 把 `lastEvent` 覆盖成落格事件，前端只看到新落格结果，于是感觉"抽奖套房没反应"。
+
+修法：抽卡单独存一份 `room.lastCard`（不参与落格），前端 `maybePlayCard(room)` 发现 `lastCard.at` 变化就播洗牌/翻牌；`scheduleAdvance()` 也改用 `lastCard` 判断是否要等 2.6s 动画。
+
+| 地块 | 触发效果 | 实测 |
+| --- | --- | --- |
+| 免税港 | 持有者停留/路过 +1 免单券（上限 3）；他人停留付通行费 | B 付 $80 → A +$80；A 自踩 freePass 0→1 |
+| 录音室 | 他人付通行费；持有者每回合结束领版税（随通胀） | B −$75 / A +$75；A 回合结束 +$90 |
+| 演出场馆 | 他人停留付「演出分成」（全场最贵） | B −$180 / A +$180 |
+| 随机传送站 | 付传送费后随机跳转，并立刻结算目的地 | B 12 → 5，落格事件同步 |
+| 专属酒店 | 付住宿费，下回合休息（跳过掷骰） | B −$100、`skipTurns=1`，下一回合被跳过 |
+| 抽奖套房 | 付入场费后自动抽一张好运/厄运卡 | B 抽到 *Fake Tickets*，洗牌 → 翻牌动画完整播放 |
+
+### 15.9 数值速查
+
+| 项 | 位置 | v9 值 |
+| --- | --- | --- |
+| 满级 | `RULES.maxHouses` | 3（音符 / 磁带 / CD / 黑胶） |
+| 租金倍数 | `RULES.rentFactors` | `[0.5, 0.95, 1.5, 2.2]`（无房 / 1 / 2 / 3 级） |
+| 升级费 | `RULES.houseCostFactor` | 地价 × 0.7（随通胀缩放） |
+| 通胀 | `RULES.inflationStep` | 0.02 / 轮，上限 2.4 |
+| 录音室版税 | `RULES.studioIncome` | 90 / 座 / 回合 |
+| 停留数字 | `NUM_T_MS` | 1000ms |
+| 停稳缓冲 | `MODAL_DELAY_MS` | 320ms |
+
+### 15.10 自测清单（v9）
+
+- [x] 只拥有一块 Red 地产，踩上去就能升级（不再要求集齐）
+- [x] 资产面板 / 地块详情里都没有升级按钮，服务端 `game:upgrade` 已下线
+- [x] 升到 3 级后再次踩到 → 不再弹升级窗，只提示「已经是黑胶唱片（满级 3 级）」
+- [x] 等级图标随 `houses` 变化：音符 → 磁带 → CD → 黑胶，玩家编号与配色同步
+- [x] 骰子逐帧翻滚，落定点数 = `state.dice`（连拍四帧核对）
+- [x] 时序采样：点数 1.34s / 移动 2.31s / 弹窗 3.20s，且点数展示期间提示为「掷出点数，准备出发…」
+- [x] 走完一圈通胀只 +0.02
+- [x] 背景无紫色滤镜，原图直出
+- [x] 六类功能地产逐条实测（见 15.8）
+- [x] 320 / 1280 两档 `scrollWidth - clientWidth = 0`，无 `pageerror`
 
 ---
 

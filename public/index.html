@@ -41,14 +41,9 @@ body{
   -webkit-font-smoothing:antialiased;
 }
 /* 统一遮罩层：压暗 + 紫粉氛围，保证棋盘/文字对比度 */
-body::before{
-  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-  background:
-    radial-gradient(120% 70% at 50% 0%,rgba(140,80,220,.30),transparent 62%),
-    radial-gradient(90% 60% at 50% 100%,rgba(255,110,170,.16),transparent 66%),
-    linear-gradient(rgba(9,6,18,.62),rgba(9,6,18,.72));
-  backdrop-filter:saturate(1.05);
-}
+/* 【v9】移除叠在 background.jpg 上的紫色滤镜：原图直接展示（不再压暗/染色）。
+ * 文字与棋盘的对比度由格子自身的纯色填充负责。 */
+body::before{content:none;display:none}
 
 :root{
   --pink:#ff6fae;
@@ -267,7 +262,7 @@ input:focus{border-color:var(--pink)}
   transition:transform .95s cubic-bezier(.17,.86,.22,1);
   will-change:transform;
 }
-.cube.spinning{transition:transform .11s linear}
+.cube.spinning{transition:none}
 /* 每个面：纯色底 + 内描边，六面都带固定点数 */
 .face{
   position:absolute;inset:0;display:grid;
@@ -323,11 +318,11 @@ input:focus{border-color:var(--pink)}
 /* 品类色铺满整格（低透明度，保证文字可读） */
 .tile .tfill{
   position:absolute;inset:0;z-index:0;pointer-events:none;
-  background:var(--tc,#8a7bb8);            /* 品类色纯色铺满整格 */
-  opacity:.62;
+  background:var(--tc,#8a7bb8);            /* 【v9】纯色铺满整格，禁止任何渐变 */
+  opacity:.86;                             /* 提亮：暖色系直接铺满，一眼能分辨品类 */
   border-radius:5px;
 }
-.tile.special .tfill{opacity:.56}
+.tile.special .tfill{opacity:.8}
 .tile.corner{background:rgba(255,214,120,.18);border-color:rgba(255,214,120,.38)}
 .tile.corner .tfill{display:none}
 .tile.event{background:rgba(165,107,255,.28)}
@@ -380,48 +375,43 @@ input:focus{border-color:var(--pink)}
 .tile.special .tname{-webkit-line-clamp:3;line-height:1.02}
 
 /* ---------- 归属徽章：正中央圆形 + 顶部高光 + 编号 ---------- */
-.tile .obadge{
-  position:absolute;left:50%;top:60%;
-  transform:translate(-50%,-50%) scale(.55);
+/* ---------- 【v9】归属 + 等级标识：正中央图标徽章 ----------
+ *  已购买未升级 → ♪ 音符
+ *  1 级         → 磁带
+ *  2 级         → CD
+ *  3 级（满级） → 黑胶唱片
+ * 徽章外圈用玩家专属色，右上角小圆点 = 玩家编号，归属与等级一眼可见
+ * ---------------------------------------------------------- */
+.tile .ownmark{
+  position:absolute;left:50%;top:auto;bottom:calc(var(--cell)*.05);
+  transform:translateX(-50%) scale(.6);
   z-index:4;display:none;align-items:center;justify-content:center;
-  width:calc(var(--cell)*.36);height:calc(var(--cell)*.36);
-  border-radius:50%;
-  font-size:calc(var(--cell)*.24);font-weight:900;line-height:1;
-  color:#180f26;text-shadow:0 1px 0 rgba(255,255,255,.45);
-  background:radial-gradient(circle at 50% 22%,rgba(255,255,255,.85),var(--own-color,#fff) 46%,var(--own-color,#fff) 100%);
-  border:2px solid rgba(255,255,255,.95);
-  box-shadow:
-    0 0 0 2px rgba(16,9,28,.65),
-    0 4px 12px rgba(0,0,0,.65),
-    inset 0 3px 6px rgba(255,255,255,.55),
-    inset 0 -4px 8px rgba(0,0,0,.18);
-  opacity:0;transition:transform .2s cubic-bezier(.34,1.56,.64,1),opacity .18s ease;
+  width:calc(var(--cell)*.38);height:calc(var(--cell)*.38);
+  border-radius:calc(var(--cell)*.1);
+  background:rgba(14,9,22,.72);
+  border:calc(var(--cell)*.035) solid var(--own-color,#fff);
+  box-shadow:0 3px 10px rgba(0,0,0,.7),inset 0 0 0 1px rgba(255,255,255,.12);
+  color:#fff;
+  opacity:0;transition:transform .22s cubic-bezier(.34,1.56,.64,1),opacity .16s ease;
   pointer-events:none;
 }
-.tile.owned .obadge{display:flex;opacity:1;transform:translate(-50%,-50%) scale(1)}
-.tile.owned.special .obadge{top:56%}
-.tile.owned .tname{opacity:.95;margin-bottom:calc(var(--cell)*.5)}
+.tile.owned .ownmark{display:flex;opacity:1;transform:translateX(-50%) scale(1)}
+.tile.owned.special .ownmark{bottom:calc(var(--cell)*.26)}
+.tile .ownmark .lvicon{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+.tile .ownmark .lvicon svg{width:72%;height:72%;display:block}
+.tile .ownmark .ownnum{
+  position:absolute;right:calc(var(--cell)*-.07);top:calc(var(--cell)*-.07);
+  min-width:calc(var(--cell)*.17);height:calc(var(--cell)*.17);
+  border-radius:50%;background:var(--own-color,#fff);
+  color:#150d20;font-style:normal;font-weight:900;line-height:1;
+  display:flex;align-items:center;justify-content:center;
+  font-size:calc(var(--cell)*.12);
+  box-shadow:0 0 0 1.5px rgba(10,6,16,.85);
+}
+.tile.owned .tname{opacity:.95;margin-bottom:calc(var(--cell)*.44);font-size:.93em}
 .tile.owned .tprice{display:none}
-.tile.owned .tfill{opacity:.5}
-.tile.mortgaged-tile .obadge{filter:grayscale(.75) brightness(.85)}
-
-/* 房屋：叠在徽章下方，金色；Encore 变成一条金色横条 */
-.tile .houses{
-  position:absolute;left:0;right:0;top:calc(60% + var(--cell)*.2);
-  display:flex;justify-content:center;align-items:center;gap:2px;
-  z-index:3;pointer-events:none;
-}
-.tile .houses b{
-  display:block;width:calc(var(--cell)*.1);height:calc(var(--cell)*.1);
-  min-width:3px;min-height:3px;border-radius:1.5px;
-  background:linear-gradient(180deg,#fff0c2,#ffc14d);
-  box-shadow:0 0 4px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.8);
-}
-.tile .houses.encore b{
-  width:64%;height:calc(var(--cell)*.09);min-height:3px;border-radius:2px;
-  background:linear-gradient(90deg,#ffd479,#fff6dc,#ffd479);
-  box-shadow:0 0 6px rgba(255,212,121,.75);
-}
+.tile.owned .tfill{opacity:.72}
+.tile.mortgaged-tile .ownmark{filter:grayscale(.85) brightness(.8)}
 .tile.mortgaged-tile{opacity:.55}
 .tile .jail-tag{position:absolute;right:1px;top:1px;font-size:.85em;opacity:.85;z-index:3}
 .tile.corner,.tile.event{justify-content:center;background:rgba(24,16,38,.55)}
@@ -490,6 +480,60 @@ input:focus{border-color:var(--pink)}
   min-height:44px;border-radius:12px;font-size:13px;color:rgba(255,255,255,.62);
   background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.18);
 }
+
+/* ==========================================================
+   【v9】掷点涂鸦数字：黑白手绘风，屏幕正中央
+   ========================================================== */
+#roll-num{
+  position:fixed;inset:0;z-index:92;display:none;
+  align-items:center;justify-content:center;
+  pointer-events:none;
+}
+#roll-num.show{display:flex}
+#roll-num .rn-inner{
+  position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;
+  transform:rotate(-4deg);
+  animation:rnPop .42s cubic-bezier(.2,1.5,.4,1) both;
+}
+#roll-num.out .rn-inner{animation:rnOut .3s ease forwards}
+#roll-num .rn-inner::before{
+  content:"";position:absolute;left:50%;top:52%;
+  width:min(58vw,260px);height:min(58vw,260px);
+  transform:translate(-50%,-50%) rotate(-7deg);
+  border:4px dashed #fff;border-radius:50% 46% 52% 48%;
+  box-shadow:0 0 0 6px rgba(0,0,0,.55);
+  opacity:.95;
+}
+#roll-num .rn-inner::after{
+  content:"";position:absolute;left:50%;top:50%;
+  width:min(66vw,300px);height:min(50vw,220px);
+  transform:translate(-50%,-50%) rotate(6deg);
+  border:3px solid rgba(255,255,255,.55);border-radius:47% 53% 45% 55%;
+}
+#roll-num .rn-pips{
+  position:relative;z-index:2;
+  font:900 clamp(14px,4vw,22px)/1 -apple-system,"PingFang SC",sans-serif;
+  letter-spacing:.06em;
+  color:#0a0a0a;background:#fff;border:3px solid #000;
+  padding:4px 12px;border-radius:999px;
+  transform:rotate(-3deg);
+  box-shadow:3px 3px 0 #000;
+}
+#roll-num .rn-total{
+  position:relative;z-index:1;
+  font:900 clamp(76px,22vw,170px)/.92 Impact,"Arial Black",-apple-system,sans-serif;
+  color:#fff;
+  -webkit-text-stroke:5px #000;
+  paint-order:stroke fill;
+  text-shadow:8px 8px 0 #000, 0 0 2px #000;
+  letter-spacing:-.02em;
+}
+@keyframes rnPop{
+  0%{opacity:0;transform:rotate(-16deg) scale(.35)}
+  62%{opacity:1;transform:rotate(2deg) scale(1.12)}
+  100%{opacity:1;transform:rotate(-4deg) scale(1)}
+}
+@keyframes rnOut{to{opacity:0;transform:rotate(-10deg) scale(.9)}}
 
 /* ==========================================================
    弹窗
@@ -809,6 +853,7 @@ input:focus{border-color:var(--pink)}
   </div>
 </div>
 
+<div id="roll-num"><div class="rn-inner"><span class="rn-pips"></span><b class="rn-total"></b></div></div>
 <div id="modal-root"></div>
 <div id="card-stage"></div>
 <div id="fx"></div>
@@ -873,6 +918,12 @@ const App = {
   pending: null,      // 正在等待回执的动作名
   online: false,
   resuming: false,
+  /* ---- 【v9】动画时序编排 ---- */
+  rollSeq: -1,        // 已处理的掷骰序号（对齐服务端 room.rollSeq）
+  _moveHold: false,   // true = 点数动画没播完，先别让棋子走
+  _modalReadyAt: 0,   // 棋子停稳后再等一小段才允许弹窗
+  _rolling: false,    // rAF 骰子翻滚进行中
+  _lastCardAt: 0,     // 已播放过的抽卡事件（lastCard.at）
 };
 
 /* ==========================================================
@@ -1226,7 +1277,7 @@ function buildBoard() {
       el.innerHTML =
         '<div class="tfill"></div>' +
         '<div class="bar"></div>' +
-        '<span class="obadge"></span>' +
+        '<span class="ownmark"><i class="lvicon"></i><em class="ownnum"></em></span>' +
         '<div class="tname">' + escapeHtml(tile.name) + '</div>' +
         '<div class="tprice">' + money(tile.price) + '</div>' +
         '<div class="houses"></div>' +
@@ -1335,6 +1386,17 @@ function render() {
   const room = App.room;
   if (!room || !App.cfg) return;
 
+  /* 【v9】每次掷骰（rollSeq 变化）都重排一遍动画时序：
+     掷骰 → 落定 → 屏幕中央涂鸦点数 → 棋子移动 → 停稳 → 再等一小段 → 弹窗 */
+  if (typeof room.rollSeq === 'number') {
+    if (App.rollSeq < 0) {
+      App.rollSeq = room.rollSeq;          /* 首帧只对齐基线，不播动画 */
+    } else if (room.rollSeq !== App.rollSeq) {
+      App.rollSeq = room.rollSeq;
+      startRollSequence(room);
+    }
+  }
+
   $('app').style.display = 'grid';
   $('lobby').style.display = room.started || room.players.length ? 'none' : 'flex';
 
@@ -1348,6 +1410,18 @@ function render() {
   refreshAssetsIfOpen();
   renderModals();
   showFx(room);
+  maybePlayCard(room);
+}
+
+/* 【v9】抽卡动画独立触发：服务端 room.lastCard 一变就播，
+ * 即使卡片效果把玩家挪走、lastEvent 被落格结果覆盖，也不影响动画 */
+function maybePlayCard(room) {
+  const c = room && room.lastCard;
+  if (!c || !c.at) return;
+  if (c.at === App._lastCardAt) return;
+  if (!fxGateOpen()) { scheduleFxRetry(); return; }
+  App._lastCardAt = c.at;
+  playCardAnim(c);
 }
 
 function renderHeader() {
@@ -1381,23 +1455,27 @@ function renderTiles() {
     el.style.boxShadow = owner ? 'inset 0 0 0 1.5px ' + owner.color : '';
     el.style.opacity = st.mortgaged ? '.55' : '1';
 
-    // 归属徽章：格子正中央，显示棋子编号（1~4），颜色 = 玩家颜色
-    const badge = el.querySelector('.obadge');
-    if (badge) {
+    /* 【v9】归属 + 等级标识：正中央的图标徽章（音符 / 磁带 / CD / 黑胶） */
+    const mark = el.querySelector('.ownmark');
+    if (mark) {
       if (owner) {
-        // 徽章本体是「玩家配色 + 顶部高光」的圆形，编号 1~4 与底部玩家卡一一对应
-        badge.style.setProperty('--own-color', owner.color);
-        badge.textContent = String(tokenNo(owner));
-        badge.title = owner.name + (st.mortgaged ? '（已抵押）' : '') +
-          (tile.type === 'property' ? ' · ' + ((st.houses || 0) >= 5 ? 'Encore 场馆' : (st.houses || 0) + ' 栋房') : '');
+        const lv = st.houses || 0;
+        mark.style.setProperty('--own-color', owner.color);
+        const icon = mark.querySelector('.lvicon');
+        if (icon) icon.innerHTML = levelIconSVG(lv);
+        const num = mark.querySelector('.ownnum');
+        if (num) num.textContent = String(tokenNo(owner));
+        mark.title = owner.name + (st.mortgaged ? '（已抵押）' : '') +
+          (tile.type === 'property' ? ' · ' + levelName(lv) + '（等级 ' + lv + '/3）' : '');
       } else {
-        badge.textContent = '';
+        const icon = mark.querySelector('.lvicon');
+        if (icon) icon.innerHTML = '';
+        const num = mark.querySelector('.ownnum');
+        if (num) num.textContent = '';
       }
     }
 
     const priceEl = el.querySelector('.tprice');
-    const houses = el.querySelector('.houses');
-    if (houses) houses.innerHTML = '';
     if (!priceEl) return;
 
     if (st.mortgaged) {
@@ -1405,26 +1483,12 @@ function renderTiles() {
       return;
     }
     const n = st.houses || 0;
-    if (houses) {
-      houses.innerHTML = '';
-      houses.classList.remove('encore');
-      if (owner && !st.mortgaged && n > 0) {
-        if (n >= 5) {
-          houses.classList.add('encore');
-          houses.innerHTML = '<b></b>';
-        } else {
-          houses.innerHTML = '<b></b>'.repeat(n);
-        }
-      }
-    }
     if (!owner) {
       priceEl.textContent = money(px(tile.price));
     } else if (tile.type === 'special') {
       priceEl.textContent = money(px(tile.rent[0] || 0));
-    } else if (n >= 5) {
-      priceEl.textContent = 'Encore ' + money(px(tile.rent[5] || 0));
     } else {
-      priceEl.textContent = money(px(tile.rent[n] || 0));
+      priceEl.textContent = money(px(tile.rent[Math.min(n, 3)] || 0));
     }
   });
   fitTileText();
@@ -1515,7 +1579,9 @@ function renderCenter() {
   }
 
   let hint = '';
-  if (room.phase === 'over') hint = '🎉 本局结束';
+  /* 【v9】点数动画 / 等棋子出发期间，不要提前剧透"有地块待决定" */
+  if (App._numShowing || App._moveHold) hint = '掷出点数，准备出发…';
+  else if (room.phase === 'over') hint = '🎉 本局结束';
   else if (room.debt) hint = '资金不足，请抵押资产或宣告破产';
   else if (room.pendingBuy) hint = '有地块待决定：买下 or 放弃';
   else if (room.pendingUpgrade) hint = '回到自己地产：可盖房升级';
@@ -1648,8 +1714,8 @@ function playCardAnim(ev) {
 function showFx(room) {
   const e = room && room.lastEvent;
   if (!e || !e.at) return;
-  /* 【v8】走格动画期间先不播横幅/抽卡动画，落地后由渲染回调重新触发 */
-  if (App._animCount > 0) return;
+  /* 【v9】走格 / 点数动画期间先不播横幅与抽卡动画，落地后重试 */
+  if (!fxGateOpen()) { scheduleFxRetry(); return; }
   /* 首帧只用来对齐基线：老事件不补弹。开局那一刻先对齐一次，
      之后第一次抽卡/收租就能正常弹出，不会被吞掉 */
   if (!fxInited) { fxInited = true; lastFxAt = e.at; return; }
@@ -1661,7 +1727,7 @@ function showFx(room) {
   let cls = '';
 
   if (e.kind === 'rent') {
-    const tier = e.tier >= 5 ? 'Encore 场馆' : (e.tier > 0 ? e.tier + ' 栋房' : '空地');
+    const tier = levelName(e.tier || 0);
     if (e.fromId === mineId) {
       text = '💸 你向 ' + e.toName + ' 支付租金 ' + money(e.amount) + '（' + tier + '）';
       cls = 'rent';
@@ -1704,6 +1770,47 @@ const DIE_PIPS = {
 const DIE_FACE_ROT = {
   1: [0, 0], 2: [-90, 0], 3: [0, -90], 4: [0, 90], 5: [90, 0], 6: [0, 180],
 };
+
+/* ==========================================================
+ * 【v9】房屋等级图标：0 音符 / 1 磁带 / 2 CD / 3 黑胶唱片
+ * ========================================================== */
+const LEVEL_NAMES = ['音符', '磁带', 'CD', '黑胶唱片'];
+function levelName(n) {
+  const i = Math.max(0, Math.min(3, Number(n) || 0));
+  return LEVEL_NAMES[i];
+}
+function levelIconSVG(n) {
+  const lv = Math.max(0, Math.min(3, Number(n) || 0));
+  if (lv === 0) {
+    /* 音符：已购买、还没升级 */
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path fill="currentColor" d="M15.5 4.1v9.2a3.1 3.1 0 1 1-2-2.9V7.2l-4.6 1v7.9a3.1 3.1 0 1 1-2-2.9V6.7c0-.5.3-.8.8-.9l7-1.6c.5-.1.8.2.8.7z"/>' +
+      '</svg>';
+  }
+  if (lv === 1) {
+    /* 磁带 */
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<rect x="2.6" y="6" width="18.8" height="12" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.9"/>' +
+      '<circle cx="8.2" cy="12" r="2.2" fill="currentColor"/>' +
+      '<circle cx="15.8" cy="12" r="2.2" fill="currentColor"/>' +
+      '<path d="M6.2 18h11.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+      '</svg>';
+  }
+  if (lv === 2) {
+    /* CD 光盘 */
+    return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="1.9"/>' +
+      '<circle cx="12" cy="12" r="2.6" fill="currentColor"/>' +
+      '<path d="M13.6 3.9a8.4 8.4 0 0 1 6.1 4.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +
+      '</svg>';
+  }
+  /* 黑胶唱片：满级 */
+  return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="8.8" fill="none" stroke="currentColor" stroke-width="1.9"/>' +
+    '<circle cx="12" cy="12" r="5.6" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".72"/>' +
+    '<circle cx="12" cy="12" r="1.9" fill="currentColor"/>' +
+    '</svg>';
+}
 
 function dieFacesHTML() {
   let html = '';
@@ -1851,6 +1958,22 @@ const STEP_MS = 110;                 /* 棋子每走一格的耗时（毫秒） 
 function renderTokens(instant) {
   const room = App.room;
   if (!room) return;
+  /* 【v9】点数动画还没播完时先不动棋子（新玩家入场仍然要立刻创建棋子） */
+  if (!instant && App._moveHold) {
+    const layer0 = $('tokens');
+    room.players.forEach((p, idx) => {
+      if (tokenEls[p.id]) return;
+      const el0 = document.createElement('div');
+      el0.className = 'token';
+      el0.style.background = p.color;
+      el0.textContent = p.token || idx + 1;
+      layer0.appendChild(el0);
+      tokenEls[p.id] = el0;
+      el0._pos = p.pos;
+      placeToken(el0, p.pos, idx);
+    });
+    return;
+  }
   const layer = $('tokens');
   const alive = {};
 
@@ -1898,11 +2021,16 @@ function renderTokens(instant) {
         } else {
           el._animating = false;
           App._animCount = Math.max(0, (App._animCount || 1) - 1);
-          /* 棋子真正停稳之后才允许弹窗：这里补一次渲染，
-             让买地 / 升级 / 交租 / 抽卡等弹窗与动画排队出场 */
+          /* 【v9】棋子停稳 → 再等 MODAL_DELAY_MS 才允许弹窗 */
           if (!App._animCount) {
+            App._modalReadyAt = Date.now() + MODAL_DELAY_MS;
             render();
             if (App.room) showFx(App.room);
+            setTimeout(() => {
+              if (!App.room) return;
+              render();
+              showFx(App.room);
+            }, MODAL_DELAY_MS + 30);
           }
         }
       };
@@ -1978,8 +2106,8 @@ let lastModalKey = '';
 function renderModals() {
   const room = App.room;
   if (!room) return;
-  /* 【v8】棋子还在走格时不弹任何弹窗：等停稳那一刻由 renderTokens 回调补渲染 */
-  if (App._animCount > 0) return;
+  /* 【v9】统一门控：点数动画期间 / 走格期间 / 停稳后的缓冲期都不弹 */
+  if (!fxGateOpen()) { scheduleFxRetry(); return; }
 
   let key = '';
   if (room.phase === 'over') key = 'over:' + room.winnerId;
@@ -2019,7 +2147,7 @@ function showBuyPrompt(tileId) {
     '售价 <b style="color:#ffd479">' + money(askPrice) + '</b> ｜ ' +
     (tile.type === 'special'
       ? '使用费 ' + money(px(tile.rent[0])) + '（功能地产不可升级）'
-      : '基础租金 ' + money(px(tile.rent[0])) + ' ｜ 满级租金 ' + money(px(tile.rent[5]))) +
+      : '基础租金 ' + money(px(tile.rent[0])) + ' ｜ 满级租金 ' + money(px(tile.rent[3] || tile.rent[tile.rent.length - 1]))) +
     '<br><span style="opacity:.65;font-size:11px">随通胀系数 ×' + econK().toFixed(2) + ' 动态浮动</span></div>' +
     '<div class="modal-actions">' +
     '<button class="ghost" id="m-pass">放弃</button>' +
@@ -2044,16 +2172,16 @@ function showUpgradePrompt() {
   const tile = App.cfg.board[pu.tileId];
   const st = room.tiles[pu.tileId] || { houses: 0 };
   const houses = st.houses || 0;
-  const max = App.cfg.rules.maxHouses;
-  const nextLabel = pu.next >= max ? 'Encore 场馆' : pu.next + ' 栋房';
-  const curRent = px(tile.rent[houses] || 0);
+  const max = App.cfg.rules.maxHouses;      /* v9：满级 3 */
+  const nextLabel = levelName(Math.min(pu.next, max));
+  const curRent = px(tile.rent[Math.min(houses, max)] || 0);
   const nextRent = px(tile.rent[Math.min(pu.next, max)] || 0);
   const cost = pu.cost != null ? pu.cost : px(tile.houseCost);
   const canPay = me().money >= cost;
 
   const card = openModal(
     '<h3>🏗️ 回到自己的《' + escapeHtml(tile.name) + '》</h3>' +
-    '<div class="sub">当前 ' + (houses >= max ? 'Encore 场馆' : houses + ' 栋房') +
+    '<div class="sub">当前 ' + levelName(houses) + '（' + houses + '/3 级）' +
     ' ｜ 租金 ' + money(curRent) + '<br>' +
     '升级到 <b>' + nextLabel + '</b> 后租金变为 <b style="color:#ffd479">' + money(nextRent) + '</b><br>' +
     '升级费用 <b>' + money(cost) + '</b> ｜ 现金 ' + money(me().money) +
@@ -2200,7 +2328,7 @@ function assetsHTML() {
 
   const itemHTML = (id, t, st, extra) => {
     const houses = st.houses || 0;
-    const lvl = houses >= 5 ? 'Encore 场馆' : houses > 0 ? houses + ' 栋房' : '空地';
+    const lvl = levelName(houses) + (t.type === 'property' ? '（' + houses + '/3 级）' : '');
     const sub = st.mortgaged
       ? '已抵押 · 赎回需 ' + money(Math.round(t.mortgageValue * (1 + App.cfg.rules.mortgageInterest)))
       : (t.type === 'special'
@@ -2228,11 +2356,7 @@ function assetsHTML() {
       if (st.mortgaged) {
         extra = '<button class="sm gold" data-redeem="' + id + '">赎回</button>';
       } else {
-        if (complete && !anyMortgaged && houses < App.cfg.rules.maxHouses) {
-          extra += '<button class="sm primary" data-up="' + id + '"' +
-            (meP.money < px(t.houseCost) ? ' disabled title="现金不足"' : '') +
-            '>升级 ' + money(px(t.houseCost)) + '</button>';
-        }
+        /* 【v9】资产面板不再提供升级入口：升级只能在「棋子重新走到自己的地产」时触发 */
         extra += '<button class="sm ghost" data-mg="' + id + '">抵押 ' + money(t.mortgageValue) + '</button>';
       }
       html += itemHTML(id, t, st, extra);
@@ -2269,8 +2393,7 @@ function showAssets() {
         const btn = ev.target.closest('button');
         if (!btn) return;
         if (btn.dataset.close) { closeModal(card.parentElement); return; }
-        if (btn.dataset.up) { if (act('game:upgrade', { tileId: Number(btn.dataset.up) })) blip('buy'); }
-        else if (btn.dataset.mg) { if (act('game:mortgage', { tileId: Number(btn.dataset.mg) })) blip('trade'); }
+        if (btn.dataset.mg) { if (act('game:mortgage', { tileId: Number(btn.dataset.mg) })) blip('trade'); }
         else if (btn.dataset.redeem) { if (act('game:redeem', { tileId: Number(btn.dataset.redeem) })) blip('trade'); }
       });
     }
@@ -2306,7 +2429,7 @@ function showPlayerAssets(p) {
       html += '<div class="item' + (st.mortgaged ? ' mortgaged' : '') + '">' +
         '<span class="swatch" style="background:' + t.color + '"></span>' +
         '<div class="info"><div class="nm">' + t.name + '</div><div class="sub2">' +
-        (st.mortgaged ? '已抵押' : (houses >= 5 ? 'Encore 场馆' : houses + ' 房')) + ' · 租金 ' + money(px(t.rent[houses])) +
+        (st.mortgaged ? '已抵押' : levelName(houses) + '（' + houses + '/3 级）') + ' · 租金 ' + money(px(t.rent[Math.min(houses, 3)])) +
         '</div></div></div>';
     });
     html += '</div>';
@@ -2340,7 +2463,7 @@ function showTileInfo(i) {
       html += '<div class="sub" style="margin:8px 0 0">' + escapeHtml(t.desc || '') + '</div>';
     } else {
       html += '<div class="list">';
-      ['空地', '1 栋房', '2 栋房', '3 栋房', '4 栋房', 'Encore 场馆'].forEach((label, k) => {
+      ['已购 · 音符', '1 级 · 磁带', '2 级 · CD', '3 级 · 黑胶唱片'].forEach((label, k) => {
         const cur = st && !st.mortgaged && owner && (st.houses || 0) === k;
         html += '<div class="item"' + (cur ? ' style="border-color:#ffd479"' : '') + '><div class="info"><div class="nm">' + label +
           (cur ? ' · 当前' : '') + '</div></div>' +
@@ -2355,20 +2478,13 @@ function showTileInfo(i) {
     // ---- 直接在这里操作：升级 / 抵押 / 赎回 ----
     if (mine && room && room.started) {
       const acts = [];
+      /* 【v9】不在这里提供升级按钮：升级只能由「棋子重新走到这块地」触发 */
       if (isProp && !st.mortgaged) {
-        const all = App.cfg.board.filter((x) => x.type === 'property' && x.group === t.group).map((x) => x.id);
-        const complete = all.every((id) => room.tiles[id] && room.tiles[id].owner === App.myId);
-        const anyMortgaged = all.some((id) => room.tiles[id] && room.tiles[id].mortgaged);
-        if ((st.houses || 0) >= App.cfg.rules.maxHouses) {
-          acts.push('<div class="sub" style="width:100%">已经是 Encore 场馆，满级了</div>');
-        } else if (!complete) {
-          acts.push('<div class="sub" style="width:100%">集齐 ' + t.groupLabel + ' 全套才能盖房</div>');
-        } else if (anyMortgaged) {
-          acts.push('<div class="sub" style="width:100%">该系列有地产在抵押中，先赎回再盖房</div>');
-        } else {
-          acts.push('<button class="primary" data-ti-up="' + i + '"' + ((me() && me().money < px(t.houseCost)) ? ' disabled' : '') +
-            '>升级 ' + money(px(t.houseCost)) + '</button>');
-        }
+        const lv = st.houses || 0;
+        acts.push('<div class="sub" style="width:100%">' +
+          (lv >= App.cfg.rules.maxHouses
+            ? '已经是黑胶唱片（满级 3 级）'
+            : '当前 ' + levelName(lv) + ' · 掷骰走到这块地时会弹出升级窗口') + '</div>');
       }
       if (st.mortgaged) {
         acts.push('<button class="gold" data-ti-redeem="' + i + '">赎回 ' + money(Math.round(t.mortgageValue * (1 + App.cfg.rules.mortgageInterest))) + '</button>');
@@ -2395,8 +2511,6 @@ function showTileInfo(i) {
   const card = openModal(html);
   const close = () => closeModal(card.parentElement);
   card.querySelector('#ti-close').onclick = close;
-  const up = card.querySelector('[data-ti-up]');
-  if (up) up.onclick = () => { if (act('game:upgrade', { tileId: Number(up.dataset.tiUp) })) blip('buy'); close(); };
   const mg = card.querySelector('[data-ti-mg]');
   if (mg) mg.onclick = () => { if (act('game:mortgage', { tileId: Number(mg.dataset.tiMg) })) blip('trade'); close(); };
   const rd = card.querySelector('[data-ti-redeem]');
@@ -2624,68 +2738,162 @@ $('roomcode').addEventListener('input', (e) => {
 /* ==========================================================
  * 主操作
  * ========================================================== */
-/* ---------- 骰子抛掷动画（v7） ----------
- * 点击 → 两颗骰子抬起、三轴翻滚、点数快速翻转；
- * 服务端结果回来（或 950ms 兜底）→ 落定回弹，显示真实点数。
- */
+/* ==========================================================
+ * 【v9】掷骰动画时序（所有客户端一致）
+ *   ① 骰子翻滚（rAF 每帧推进角度，真正连续旋转）
+ *   ② 落定回弹
+ *   ③ 屏幕正中央弹出涂鸦风黑白点数
+ *   ④ 点数展示完 → 棋子逐格移动
+ *   ⑤ 停稳后再等 MODAL_DELAY_MS 才弹买地 / 升级 / 抽卡弹窗
+ * ========================================================== */
+const ROLL_T_MS = 1150;        /* 骰子翻滚时长 */
+const NUM_T_MS = 1000;         /* 点数数字停留时长 */
+const MODAL_DELAY_MS = 320;    /* 棋子停稳后到弹窗的缓冲 */
+
+/* 每帧推进的角度速度（度/帧@60fps），两颗骰子速度不同，看起来更自然 */
+const DIE_SPIN = [
+  { x: 7.2, y: 5.4, z: 1.6 },
+  { x: -6.1, y: 6.8, z: -2.1 },
+];
+
 function beginDiceRoll() {
   const slots = [$('die1'), $('die2')].filter(Boolean);
-  if (!slots.length) return;
+  if (!slots.length) return null;
   App.rollAnim = true;
-  clearInterval(App._rollFaceTimer);
-  clearTimeout(App._rollSettleTimer);
+  App._rolling = true;
+  cancelAnimationFrame(App._rollRaf);
 
-  slots.forEach((slot) => {
+  const rot = [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }];
+  slots.forEach((slot, i) => {
     const cube = cubeOf(slot);
     slot.classList.remove('land');
     slot.classList.add('rolling');
-    if (cube) cube.classList.add('spinning');
+    if (cube) {
+      cube.classList.add('spinning');   /* .spinning 关掉 transition，逐帧赋值才顺滑 */
+      /* 从当前姿态接着转，避免每次掷骰都"啪"地跳回 0° */
+      rot[i].x = i ? 210 : 140;
+      rot[i].y = i ? 150 : 250;
+      rot[i].z = 0;
+    }
   });
+  rot[0].x += Math.random() * 60; rot[1].y += Math.random() * 60;
 
-  /* 高速翻滚：每 110ms 换一个三维姿态。因为 .spinning 的 transition 只有 0.11s，
-     视觉上就是连续滚动，而不是一格一格跳 */
-  const spin = () => {
-    slots.forEach((slot) => {
+  let last = performance.now();
+  const frame = (now) => {
+    if (!App._rolling) return;
+    const dt = Math.min(3, Math.max(.4, (now - last) / 16.7)); /* 归一化到 60fps 步长 */
+    last = now;
+    slots.forEach((slot, i) => {
       const cube = cubeOf(slot);
       if (!cube) return;
-      const rx = Math.round(60 + Math.random() * 620);
-      const ry = Math.round(60 + Math.random() * 620);
-      const rz = Math.round(-28 + Math.random() * 56);
-      cube.style.transform = 'rotateX(' + rx + 'deg) rotateY(' + ry + 'deg) rotateZ(' + rz + 'deg)';
+      const k = DIE_SPIN[i];
+      rot[i].x += k.x * dt;
+      rot[i].y += k.y * dt;
+      rot[i].z += k.z * dt;
+      cube.style.transform =
+        'rotateX(' + rot[i].x.toFixed(1) + 'deg) rotateY(' + rot[i].y.toFixed(1) +
+        'deg) rotateZ(' + rot[i].z.toFixed(1) + 'deg)';
     });
+    App._rollRaf = requestAnimationFrame(frame);
   };
-  spin();
-  App._rollFaceTimer = setInterval(spin, 110);
+  App._rollRaf = requestAnimationFrame(frame);
 
-  /* 兜底：1.15s 后即使没收到服务端状态也落定 */
-  App._rollSettleTimer = setTimeout(() => settleDice(), 1150);
+  /* 兜底：服务端没回状态也照样落定 */
+  clearTimeout(App._rollSettleTimer);
+  App._rollSettleTimer = setTimeout(() => settleDice(), ROLL_T_MS);
+  return slots;
 }
 
 function settleDice(diceOverride) {
-  clearInterval(App._rollFaceTimer);
   clearTimeout(App._rollSettleTimer);
+  App._rolling = false;
+  cancelAnimationFrame(App._rollRaf);
   const slots = [$('die1'), $('die2')].filter(Boolean);
   if (!slots.length) return;
 
   const d = diceOverride || (App.room && App.room.dice) || [1, 1];
-
   slots.forEach((slot, i) => {
     const cube = cubeOf(slot);
     slot.classList.remove('rolling');
-    void slot.offsetWidth;               /* 强制重排，让 .land 动画从头播放 */
+    void slot.offsetWidth;                 /* 强制重排，让落地回弹动画从头播 */
     slot.classList.add('land');
     if (cube) {
-      cube.classList.remove('spinning');  /* 换回 0.95s 的缓动过渡 */
-      /* 多转两整圈再停，落定过程才有「逐渐减速」的物理感 */
+      cube.classList.remove('spinning');   /* 换回 0.95s 缓动 → 减速停到目标面 */
       showDieFace(cube, d[i] || 1, 2);
     }
   });
-
   blip('dice');
   setTimeout(() => {
     slots.forEach((slot) => slot.classList.remove('land'));
     App.rollAnim = false;
-  }, 1050);
+  }, 900);
+}
+
+/* ---------- 涂鸦风黑白点数 ---------- */
+function showRollNumber(dice, done) {
+  const box = $('roll-num');
+  const d = dice || [1, 1];
+  if (!box) { if (done) done(); return; }
+  box.querySelector('.rn-pips').textContent = (d[0] || 1) + ' + ' + (d[1] || 1);
+  box.querySelector('.rn-total').textContent = String((d[0] || 1) + (d[1] || 1));
+  box.classList.remove('out');
+  /* 重启动画：先摘掉 show 再强制重排 */
+  box.classList.remove('show');
+  void box.offsetWidth;
+  box.classList.add('show');
+  App._numShowing = true;
+  clearTimeout(App._numT1);
+  clearTimeout(App._numT2);
+  App._numT1 = setTimeout(() => box.classList.add('out'), NUM_T_MS - 300);
+  App._numT2 = setTimeout(() => {
+    box.classList.remove('show', 'out');
+    App._numShowing = false;
+    if (done) done();
+  }, NUM_T_MS);
+}
+
+/* ---------- 一次完整掷骰序列 ---------- */
+function startRollSequence(room) {
+  if (!App._moveHold) {
+    App._moveHold = true;     /* 点数没播完前，棋子先别动 */
+    App._modalReadyAt = 0;
+  }
+  if (!App.rollAnim) beginDiceRoll();
+
+  clearTimeout(App._seqT1);
+  clearTimeout(App._seqT2);
+  App._seqT1 = setTimeout(() => settleDice(room.dice), ROLL_T_MS);
+  App._seqT2 = setTimeout(() => {
+    showRollNumber(room.dice, () => {
+      App._moveHold = false;
+      if (App.room) renderTokens();
+    });
+  }, ROLL_T_MS + 140);
+
+  /* 兜底：万一动画被切后台 / 帧回调卡住，4s 后一定解除封锁，避免棋子再也不动 */
+  clearTimeout(App._seqGuard);
+  App._seqGuard = setTimeout(() => {
+    App._moveHold = false;
+    App._numShowing = false;
+    const box = $('roll-num');
+    if (box) box.classList.remove('show', 'out');
+    if (App.room) renderTokens();
+  }, 4200);
+}
+
+/* ---------- 弹窗 / 横幅的统一门控 ---------- */
+function fxGateOpen() {
+  if (App._moveHold) return false;                                /* 还没开始走 */
+  if (App._numShowing) return false;                              /* 涂鸦点数还在屏幕中央 */
+  if (App._animCount > 0) return false;                           /* 还在走格 */
+  if (App._modalReadyAt && Date.now() < App._modalReadyAt) return false; /* 停稳后的缓冲 */
+  return true;
+}
+function scheduleFxRetry() {
+  clearTimeout(App._fxRetry);
+  App._fxRetry = setTimeout(() => {
+    if (App.room && fxGateOpen()) render();
+  }, 140);
 }
 
 $('btn-roll').onclick = () => {
