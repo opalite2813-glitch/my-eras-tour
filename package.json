@@ -1,0 +1,25 @@
+{
+  "name": "taylor-eras-monopoly",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Taylor Swift Eras 主题联机大富翁（Node.js + Express + Socket.IO，可直接部署到 Railway）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "monopoly",
+    "socket.io",
+    "taylor-swift",
+    "eras"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5"
+  }
+}
