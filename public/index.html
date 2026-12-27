@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="theme-color" content="#0d0a16" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%A4%3C/text%3E%3C/svg%3E">
 <title>Eras Monopoly · Taylor Swift 主题大富翁</title>
 <style>
 /* ==========================================================
@@ -21,7 +22,8 @@ body{
 /* 背景图 + 半透明遮罩（不拉伸变形，随窗口自适应） */
 body::before{
   content:"";position:fixed;inset:0;z-index:-2;
-  background-image:url("background.jpg");
+  /* 默认 background.jpg；若文件名不同（jpeg/png/webp），下面的 JS 会自动探测并覆盖 --bg-url */
+  background-image:var(--bg-url,url("background.jpg"));
   background-size:cover;
   background-position:center;
   background-repeat:no-repeat;
@@ -30,9 +32,9 @@ body::before{
 body::after{
   content:"";position:fixed;inset:0;z-index:-1;
   background:
-    radial-gradient(120% 70% at 50% 0%,rgba(140,80,220,.38),transparent 60%),
-    radial-gradient(90% 60% at 50% 100%,rgba(255,110,170,.18),transparent 65%),
-    rgba(9,6,18,.76);
+    radial-gradient(120% 70% at 50% 0%,rgba(140,80,220,.32),transparent 60%),
+    radial-gradient(90% 60% at 50% 100%,rgba(255,110,170,.16),transparent 65%),
+    rgba(9,6,18,.68);
 }
 
 :root{
@@ -73,11 +75,28 @@ input:focus{border-color:var(--pink)}
    布局
    ========================================================== */
 #app{
-  max-width:900px;margin:0 auto;
-  padding:8px 8px calc(8px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;gap:8px;
+  max-width:1180px;margin:0 auto;
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom));
+  display:grid;gap:8px;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:"top" "stage" "side";
+  align-content:start;
   min-height:100dvh;
 }
+#stage{grid-area:stage;display:flex;justify-content:center;align-items:flex-start;min-width:0}
+#side{grid-area:side;display:flex;flex-direction:column;gap:8px;min-width:0}
+/* 宽屏：左边大棋盘，右边信息/操作栏 */
+@media(min-width:960px){
+  #app{
+    grid-template-columns:minmax(0,1fr) 340px;
+    grid-template-areas:"top top" "stage side";
+    align-content:start;
+    padding:10px;
+    gap:12px;
+  }
+  #side{position:sticky;top:10px;align-self:start}
+}
+#topbar{grid-area:top}
 
 /* 顶栏 */
 #topbar{
@@ -112,26 +131,37 @@ input:focus{border-color:var(--pink)}
   background:#ff8a8a;border-radius:2px;transform:translate(-50%,-50%) rotate(-45deg);
   box-shadow:0 0 4px rgba(0,0,0,.6);
 }
+#btn-music.pending{border-color:rgba(255,209,230,.6);animation:mpulse 1.6s ease-in-out infinite}
+@keyframes mpulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(255,111,174,0)}
+  50%{box-shadow:0 0 0 4px rgba(255,111,174,.22)}
+}
 
 /* 棋盘 */
 #board-wrap{
-  display:flex;justify-content:center;
+  display:flex;justify-content:center;width:100%;min-width:0;
 }
 #board{
   position:relative;
-  width:min(100%,560px);
-  width:min(100%,560px,max(272px,calc(100dvh - 306px)));
+  width:min(100%,760px);
   aspect-ratio:1/1;
   display:grid;
   grid-template-columns:repeat(9,1fr);
   grid-template-rows:repeat(9,1fr);
-  gap:2px;
-  padding:3px;
+  gap:1.5px;
+  padding:2px;
   border-radius:16px;
   background:linear-gradient(160deg,rgba(58,36,92,.72),rgba(22,14,40,.82));
   border:1px solid rgba(255,255,255,.13);
   box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 0 60px rgba(160,100,255,.08);
   touch-action:manipulation;
+}
+
+@media(max-width:959px){
+  #board{width:min(100%,max(276px,calc(100dvh - 262px)))}
+}
+@media(min-width:960px){
+  #board{width:min(100%,760px,calc(100dvh - 92px))}
 }
 
 /* 中心面板 */
@@ -173,6 +203,18 @@ input:focus{border-color:var(--pink)}
   padding:0 4px;max-height:2.6em;overflow:hidden;
 }
 
+.wait-box{display:flex;flex-direction:column;align-items:center;gap:8px;padding:4px;max-width:100%}
+.wait-code{font-size:calc(var(--cell)*.3);font-weight:800;letter-spacing:.16em;color:var(--gold)}
+.wait-code span{font-size:calc(var(--cell)*.2);letter-spacing:.05em;color:rgba(255,255,255,.55);font-weight:600}
+.wait-players{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
+.wait-chip{
+  display:flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;
+  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);
+  font-size:calc(var(--cell)*.2);white-space:nowrap;max-width:100%;
+}
+.wait-chip i{width:7px;height:7px;border-radius:50%;flex:none;display:block}
+.wait-hint{font-size:calc(var(--cell)*.19);color:rgba(255,255,255,.55);line-height:1.4}
+
 /* 格子 */
 .tile{
   position:relative;overflow:hidden;
@@ -180,7 +222,7 @@ input:focus{border-color:var(--pink)}
   background:rgba(255,255,255,.055);
   border:1px solid rgba(255,255,255,.1);
   display:flex;flex-direction:column;
-  font-size:calc(var(--cell)*.19);
+  font-size:calc(var(--cell)*.2);
   line-height:1.02;
   padding:1px;
   transition:box-shadow .2s,background .2s;
@@ -225,8 +267,8 @@ input:focus{border-color:var(--pink)}
 .token.active{box-shadow:0 0 0 2px rgba(255,255,255,.55),0 2px 10px rgba(0,0,0,.6)}
 
 /* 玩家状态栏 */
-#players{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;max-width:560px;width:100%;margin:0 auto}
-@media(min-width:520px){#players{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}}
+#players{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:5px;width:100%}
+@media(min-width:960px){#players{grid-template-columns:repeat(2,1fr)}}
 .pcard{
   display:flex;flex-direction:column;gap:2px;
   padding:6px 8px;border-radius:11px;
@@ -246,16 +288,23 @@ input:focus{border-color:var(--pink)}
 
 /* 日志行 */
 #logline{
-  font-size:12px;color:rgba(255,255,255,.72);min-height:16px;max-width:560px;width:100%;margin:0 auto;
-  padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:12px;color:rgba(255,255,255,.72);width:100%;
+  padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  line-height:16px;min-height:16px;
 }
 
 /* 底部操作栏 */
-#actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-width:560px;width:100%;margin:0 auto}
+#actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
 #actions .row2{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-#actions button{min-height:46px}
-#actions #btn-bail{min-height:44px;font-size:13px;color:#ffd479}
-#actions button.primary{font-size:15px}
+#actions button{min-height:44px;font-size:14px}
+#actions button.primary{font-size:15px;font-weight:700}
+#actions #btn-bail{grid-column:1/-1;min-height:44px;font-size:13px;color:#ffd479}
+#actions #btn-start{grid-column:1/-1;min-height:48px;font-size:16px;font-weight:800}
+#actions .waiting-tip{
+  grid-column:1/-1;display:flex;align-items:center;justify-content:center;
+  min-height:44px;border-radius:12px;font-size:13px;color:rgba(255,255,255,.62);
+  background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.18);
+}
 
 /* ==========================================================
    弹窗
@@ -388,32 +437,30 @@ input:focus{border-color:var(--pink)}
     <button class="icon-btn" id="btn-menu" title="更多">⋯</button>
   </div>
 
-  <div id="board-wrap">
-    <div id="board">
-      <div id="board-center">
-        <div class="center-title">NOW PLAYING</div>
-        <div class="turn-name" id="turn-name">等待开始</div>
-        <div class="dice-row">
-          <div class="die" id="die1"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <div class="die" id="die2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        </div>
-        <div class="center-hint" id="center-hint">点下方「掷骰子」开始</div>
+  <div id="stage">
+    <div id="board-wrap">
+      <div id="board">
+        <!-- 棋盘中心：等待房间 / 对局中两种状态，由 JS 渲染 -->
+        <div id="board-center"></div>
+        <div id="tokens"></div>
       </div>
-      <div id="tokens"></div>
     </div>
   </div>
 
-  <div id="players"></div>
-  <div id="logline"></div>
+  <div id="side">
+    <div id="players"></div>
+    <div id="logline"></div>
 
-  <div id="actions">
-    <button class="primary" id="btn-roll">掷骰子</button>
-    <button class="gold" id="btn-end">结束回合</button>
-    <button class="ghost" id="btn-bail" style="grid-column:1/-1;display:none">支付保释金离开后台</button>
-    <div class="row2">
-      <button class="ghost" id="btn-assets">资产</button>
-      <button class="ghost" id="btn-trade">交易</button>
-      <button class="ghost" id="btn-log">记录</button>
+    <div id="actions">
+      <button class="primary" id="btn-start" style="display:none">开始游戏</button>
+      <button class="primary" id="btn-roll">掷骰子</button>
+      <button class="gold" id="btn-end">结束回合</button>
+      <button class="ghost" id="btn-bail" style="display:none">支付保释金离开后台</button>
+      <div class="row2">
+        <button class="ghost" id="btn-assets">资产</button>
+        <button class="ghost" id="btn-trade">交易</button>
+        <button class="ghost" id="btn-log">记录</button>
+      </div>
     </div>
   </div>
 </div>
@@ -422,7 +469,8 @@ input:focus{border-color:var(--pink)}
 <div id="toast"></div>
 
 <!-- 背景音乐：由用户手动点击开启 -->
-<audio id="bgm" src="opalite.mp3" loop preload="none"></audio>
+<!-- 背景音乐：默认读 public/opalite.mp3，若文件名/扩展名不同，下面的 probeMusic() 会自动尝试常见变体 -->
+  <audio id="bgm" loop preload="none"></audio>
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
@@ -495,32 +543,152 @@ function blip(kind) {
 }
 
 /* ==========================================================
- * 背景音乐
+ * 背景音乐（musicOn / musicPending / musicError 三态）
+ * 浏览器策略：绝不在没有用户手势的情况下自动播放
  * ========================================================== */
 const bgm = $('bgm');
+bgm.loop = true;
+bgm.volume = 0.55;
+
+/* ==========================================================
+   素材探测：公共/音乐文件按候选名依次尝试
+   —— 只需保证文件在 public/ 下且名字为 opalite.mp3 / background.jpg 即可，
+      若扩展名或大小写不同，这里会自动兜底，避免"文件明明放了却没声"
+   ========================================================== */
+const MUSIC_SOURCES = ['opalite.mp3', 'opalite.m4a', 'opalite.ogg', 'opalite.wav', 'music.mp3', 'bgm.mp3'];
+const BG_SOURCES = ['background.jpg', 'background.jpeg', 'background.png', 'background.webp', 'bg.jpg'];
+const IS_FILE_PROTOCOL = location.protocol === 'file:';
+
+async function headOK(url) {
+  try {
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+    return res.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+let musicSrc = null;      // 探测到的音乐地址
+let musicProbed = false;
+
+async function probeMusic() {
+  if (musicProbed) return musicSrc;
+  musicProbed = true;
+  for (const name of MUSIC_SOURCES) {
+    if (await headOK(name)) { musicSrc = name; return musicSrc; }
+  }
+  musicSrc = null;
+  return null;
+}
+
+/** 背景图探测：命中就覆盖 CSS 变量 */
+async function probeBackground() {
+  for (const name of BG_SOURCES) {
+    const ok = await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(true);
+      img.onerror = () => resolve(false);
+      img.src = name;
+    });
+    if (ok) {
+      document.documentElement.style.setProperty('--bg-url', 'url("' + name + '")');
+      return name;
+    }
+  }
+  console.warn('[eras] 未找到背景图（已尝试 ' + BG_SOURCES.join(' / ') + '），暂用深紫纯色背景。请把 background.jpg 放进 public/');
+  return null;
+}
+
+probeBackground();
+probeMusic().then((src) => {
+  // 探测完成后先把地址挂上（不播放），这样首次点击时是同步 play()，不会丢用户手势
+  if (src) bgm.setAttribute('src', src);
+});
+
+/* 直接双击 index.html（file://）时相对路径会失效，给出一次明确提示 */
+if (IS_FILE_PROTOCOL) {
+  setTimeout(() => {
+    toast('请用 npm start 启动后访问 http://localhost:3000；直接打开 html 无法加载音乐与背景图', true);
+  }, 600);
+}
 
 function applyMusicUI() {
   const btn = $('btn-music');
-  btn.classList.toggle('on', App.musicOn);
-  btn.classList.toggle('off', !App.musicOn);
-  btn.textContent = '♪';
-  btn.title = App.musicOn ? '关闭音乐' : '开启音乐';
+  const on = !!App.musicOn;
+  btn.classList.toggle('on', on);
+  btn.classList.toggle('off', !on);
+  btn.classList.toggle('pending', !!App.musicPending && !on);
+  btn.textContent = on ? '♫' : '♪';
+  btn.title = on ? '背景音乐：开（点击关闭）' : '背景音乐：关（点击开启）';
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.setAttribute('aria-label', on ? '关闭背景音乐' : '开启背景音乐');
 }
 
-function startMusic() {
-  bgm.volume = 0.55;
-  const p = bgm.play();
-  if (p && typeof p.then === 'function') {
-    p.then(() => {
-      App.musicOn = true;
-      App.musicPending = false;
-      localStorage.setItem(MUSIC_KEY, '1');
-      applyMusicUI();
-    }).catch(() => {
-      App.musicOn = false;
-      applyMusicUI();
-    });
+/** 音频文件加载失败（404 / 解码失败）时给一次明确提示 */
+let musicErrorNotified = false;
+bgm.addEventListener('error', () => {
+  App.musicError = true;
+  App.musicOn = false;
+  App.musicPending = false;
+  applyMusicUI();
+  if (!musicErrorNotified) {
+    musicErrorNotified = true;
+    toast('背景音乐加载失败：' + (musicSrc || 'opalite.mp3') + ' 无法解码，请换标准 MP3（AAC 编码易失败）', true);
   }
+});
+
+function startMusic(silent) {
+  bgm.volume = 0.55;
+  // 首次点击先探测文件是否存在，避免 play() 静默失败
+  if (!bgm.getAttribute('src')) {
+    probeMusic().then((src) => {
+      if (!src) {
+        if (IS_FILE_PROTOCOL) {
+          toast('请先 npm start 启动服务，再访问 http://localhost:3000', true);
+        } else {
+          toast('没找到音乐文件：请把 opalite.mp3 放进 public/（与 index.html 同级，文件名小写）', true);
+        }
+        App.musicError = true;
+        App.musicOn = false;
+        applyMusicUI();
+        return;
+      }
+      bgm.setAttribute('src', src);
+      bgm.load();
+      startMusic(silent);
+    });
+    return;
+  }
+  let p;
+  try {
+    p = bgm.play();
+  } catch (e) {
+    toast('浏览器不允许自动播放，请再点一次音乐按钮', true);
+    return;
+  }
+  const done = () => {
+    App.musicOn = true;
+    App.musicPending = false;
+    App.musicError = false;
+    localStorage.setItem(MUSIC_KEY, '1');
+    applyMusicUI();
+    if (!silent) toast('背景音乐已开启');
+  };
+  const failed = (err) => {
+    App.musicOn = false;
+    applyMusicUI();
+    const name = err && err.name;
+    if (name === 'NotAllowedError') {
+      // 没有用户手势（例如刷新后自动恢复），保留 pending 状态等待下一次点击
+      App.musicPending = true;
+      applyMusicUI();
+    } else {
+      App.musicError = true;
+      toast('音乐无法播放：请确认 public/opalite.mp3 存在且格式正确', true);
+    }
+  };
+  if (p && typeof p.then === 'function') p.then(done).catch(failed);
+  else done();
 }
 
 function stopMusic() {
@@ -529,21 +697,28 @@ function stopMusic() {
   App.musicPending = false;
   localStorage.setItem(MUSIC_KEY, '0');
   applyMusicUI();
+  toast('背景音乐已关闭');
 }
 
 $('btn-music').addEventListener('click', () => {
   if (App.musicOn) stopMusic();
   else startMusic();
 });
+// 点击音乐按钮同时是一次用户手势，顺便解锁 WebAudio 音效（若有）
+$('btn-music').addEventListener('pointerdown', () => {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* 忽略 */ }
+  }
+});
 
-// 上次开着音乐 → 记下待播放，等用户第一次点击页面时启动（浏览器禁止无交互自动播放）
+// 上次开着音乐 → 记下待播放：等用户第一次点击页面时启动（浏览器禁止无交互自动播放）
 (function initMusicPref() {
   if (localStorage.getItem(MUSIC_KEY) === '1') {
     App.musicPending = true;
     applyMusicUI();
     const kick = () => {
       window.removeEventListener('pointerdown', kick);
-      if (App.musicPending) startMusic();
+      if (App.musicPending && !App.musicOn) startMusic(true);
     };
     window.addEventListener('pointerdown', kick, { once: true });
   } else {
@@ -636,7 +811,7 @@ function render() {
   const room = App.room;
   if (!room || !App.cfg) return;
 
-  $('app').style.display = 'flex';
+  $('app').style.display = 'grid';
   $('lobby').style.display = room.started || room.players.length ? 'none' : 'flex';
 
   renderHeader();
@@ -714,9 +889,46 @@ function renderPlayers() {
 
 function renderCenter() {
   const room = App.room;
+  const center = $('board-center');
+  if (!center) return;
+
+  /* ---------- 未开局：房间等待面板（不用弹窗，避免误关后无入口） ---------- */
+  if (!room.started) {
+    const isHost = room.hostId === App.myId;
+    const minP = App.cfg ? App.cfg.rules.minPlayers : 2;
+    const chips = room.players.map((p) =>
+      '<span class="wait-chip"><i style="background:' + p.color + '"></i>' +
+      escapeHtml(p.name) + (p.id === App.myId ? '（我）' : '') +
+      (p.id === room.hostId ? ' · 房主' : '') + '</span>'
+    ).join('');
+    center.innerHTML =
+      '<div class="wait-box">' +
+      '<div class="center-title">ROOM CODE</div>' +
+      '<div class="wait-code">' + room.code + '</div>' +
+      '<div class="wait-players">' + chips + '</div>' +
+      '<div class="wait-hint">' +
+      (isHost
+        ? (room.players.length < minP
+          ? '至少需要 ' + minP + ' 人才能开始，把房间号发给朋友吧'
+          : '人齐了，点下方「开始游戏」出发')
+        : '等待房主开始游戏…') +
+      '</div></div>';
+    return;
+  }
+
+  /* ---------- 对局中 ---------- */
   const c = currentP();
-  $('turn-name').textContent = c ? (c.id === App.myId ? '轮到你' : c.name) : '等待开始';
-  $('turn-name').style.color = c ? c.color : '#fff';
+  const turnColor = c ? c.color : '#fff';
+  const turnText = c ? (c.id === App.myId ? '轮到你' : c.name) : '—';
+
+  center.innerHTML =
+    '<div class="center-title">NOW PLAYING</div>' +
+    '<div class="turn-name" style="color:' + turnColor + '">' + escapeHtml(turnText) + '</div>' +
+    '<div class="dice-row">' +
+    '<div class="die" id="die1"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
+    '<div class="die" id="die2"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>' +
+    '</div>' +
+    '<div class="center-hint" id="center-hint"></div>';
 
   const d = room.dice || [1, 1];
   renderDie($('die1'), d[0]);
@@ -742,21 +954,64 @@ function renderDie(el, v) {
 
 function renderActions() {
   const room = App.room;
+  const started = !!room.started;
+  const isHost = room.hostId === App.myId;
+  const need = App.cfg ? App.cfg.rules.minPlayers : 2;
+
+  /* ---- ① 未开局：只出现「开始游戏」（房主）/ 等待提示（其他人） ---- */
+  const startBtn = $('btn-start');
+  const rollBtn = $('btn-roll');
+  const endBtn = $('btn-end');
+  const bailBtn = $('btn-bail');
+  const row2 = document.querySelector('#actions .row2');
+  let tip = document.getElementById('wait-tip');
+
+  if (!started) {
+    if (isHost) {
+      startBtn.style.display = '';
+      startBtn.disabled = room.players.length < need;
+      startBtn.textContent = room.players.length < need
+        ? '开始游戏（至少 ' + need + ' 人）'
+        : '开始游戏 (' + room.players.length + ' 人)';
+    } else {
+      startBtn.style.display = 'none';
+    }
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'wait-tip';
+      tip.className = 'waiting-tip';
+      $('actions').insertBefore(tip, $('actions').firstChild);
+    }
+    tip.style.display = isHost ? 'none' : '';
+    tip.textContent = '等待房主开始游戏…';
+    rollBtn.style.display = 'none';
+    endBtn.style.display = 'none';
+    bailBtn.style.display = 'none';
+    row2.style.display = 'none';
+    return;
+  }
+
+  /* ---- ② 对局中 ---- */
+  startBtn.style.display = 'none';
+  if (tip) tip.style.display = 'none';
+  rollBtn.style.display = '';
+  endBtn.style.display = '';
+  row2.style.display = '';
+
   const myTurn = isMyTurn();
   const meP = me();
 
-  $('btn-roll').disabled = !(myTurn && room.phase === 'awaitRoll' && !room.debt);
-  $('btn-end').disabled = !(myTurn && room.phase === 'awaitEnd' && !room.debt);
+  rollBtn.disabled = !(myTurn && room.phase === 'awaitRoll' && !room.debt);
+  endBtn.disabled = !(myTurn && room.phase === 'awaitEnd' && !room.debt);
 
-  const bailBtn = $('btn-bail');
-  if (bailBtn) {
-    const meJail = meP && meP.inJail && myTurn && room.phase === 'awaitRoll';
-    bailBtn.style.display = meJail ? '' : 'none';
-    bailBtn.textContent = meP && meP.jailCards > 0 ? '使用免狱卡离开后台' : '支付保释金 $' + App.cfg.rules.jailFine + ' 离开后台';
-    bailBtn.disabled = !meJail;
-  }
+  const meJail = !!(meP && meP.inJail && myTurn && room.phase === 'awaitRoll');
+  bailBtn.style.display = meJail ? '' : 'none';
+  bailBtn.disabled = !meJail;
+  bailBtn.textContent = meP && meP.jailCards > 0
+    ? '使用免狱卡离开后台'
+    : '支付保释金 $' + App.cfg.rules.jailFine + ' 离开后台';
 
-  const inGame = room.started && room.phase !== 'over';
+  const inGame = room.phase !== 'over';
   $('btn-assets').disabled = !meP || !inGame;
   $('btn-trade').disabled = !inGame || !!room.debt || !!room.trade || !meP;
   $('btn-log').disabled = false;
@@ -1376,15 +1631,20 @@ $('roomcode').addEventListener('input', (e) => {
  * ========================================================== */
 $('btn-roll').onclick = () => {
   blip('dice');
-  $('die1').classList.add('rolling');
-  $('die2').classList.add('rolling');
-  setTimeout(() => {
-    $('die1').classList.remove('rolling');
-    $('die2').classList.remove('rolling');
-  }, 420);
+  const d1 = $('die1');
+  const d2 = $('die2');
+  if (d1 && d2) {
+    d1.classList.add('rolling');
+    d2.classList.add('rolling');
+    setTimeout(() => {
+      d1.classList.remove('rolling');
+      d2.classList.remove('rolling');
+    }, 420);
+  }
   socket.emit('game:roll');
 };
 
+$('btn-start').onclick = () => socket.emit('game:start');
 $('btn-end').onclick = () => socket.emit('game:endTurn');
 $('btn-bail').onclick = () => socket.emit('game:bail');
 $('btn-assets').onclick = () => showAssets();
@@ -1427,47 +1687,11 @@ socket.on('state', (state) => {
     // 可能是重连后 socket.id 变了，等待 rejoin 完成
   }
   render();
-  // 若房间还在等待开始，显示等待界面
-  if (!state.started) showWaiting(state);
-  else if (waitingModal) { closeModal(waitingModal); waitingModal = null; }
+  // 开局瞬间：如果之前还开着等待面板之类，这里什么都不用做，render 会切到对局界面
 });
 
 socket.on('toast', (d) => toast(d.text, d.type === 'error'));
 
-/* ---------------- 等待开始界面 ---------------- */
-let waitingModal = null;
-function showWaiting(state) {
-  const isHost = state.hostId === App.myId;
-  const cannotStart = state.players.length < (App.cfg ? App.cfg.rules.minPlayers : 2);
-  const html =
-    '<h3>🎤 房间 ' + state.code + '</h3>' +
-    '<div class="sub">把房间号发给朋友，等他们加入。' + (isHost ? '（你是房主）' : '') + '</div>' +
-    '<div class="waiting-list">' +
-    state.players.map((p) => '<div class="item"><span class="swatch" style="background:' + p.color + '"></span>' +
-      '<div class="info"><div class="nm">' + escapeHtml(p.name) + (p.id === App.myId ? '（我）' : '') + '</div></div>' +
-      '<div class="sub2">' + (p.id === state.hostId ? '房主' : '玩家') + '</div></div>').join('') +
-    '</div>' +
-    '<div class="modal-actions">' +
-    (isHost
-      ? '<button class="primary" id="w-start" ' + (cannotStart ? 'disabled' : '') + '>' + (cannotStart ? '至少需要 2 人' : '开始游戏') + '</button>'
-      : '<button class="ghost" id="w-close">我知道了</button>') +
-    '</div>';
-  if (waitingModal) {
-    const card = waitingModal.querySelector('.modal');
-    card.innerHTML = html;
-    bindWaiting(card);
-  } else {
-    const card = openModal(html);
-    waitingModal = card.parentElement;
-    bindWaiting(card);
-  }
-}
-function bindWaiting(card) {
-  const s = card.querySelector('#w-start');
-  if (s) s.onclick = () => socket.emit('game:start');
-  const c = card.querySelector('#w-close');
-  if (c) c.onclick = () => { closeModal(waitingModal); waitingModal = null; };
-}
 </script>
 </body>
 </html>

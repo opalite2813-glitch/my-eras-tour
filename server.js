@@ -177,6 +177,16 @@ const io = new Server(server, {
 });
 
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+
+/* 素材兜底：正常应放在 public/ 下；若误放在项目根目录，这里也能命中，
+   避免出现"文件明明有、页面却没声/没背景"的排查困难。 */
+['opalite.mp3', 'background.jpg'].forEach((file) => {
+  app.get('/' + file, (req, res, next) => {
+    res.sendFile(path.join(__dirname, file), (err) => {
+      if (err) next();
+    });
+  });
+});
 app.get('/healthz', (req, res) => {
   res.json({ ok: true, rooms: rooms.size, uptime: process.uptime() });
 });
