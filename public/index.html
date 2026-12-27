@@ -19,29 +19,35 @@ try {
    ========================================================== */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;height:100%}
+/* 【v7 背景修复】
+ * 之前把背景图放在 body::before 且 z-index:-2，而 body 自己有不透明底色，
+ * 结果图被 body 的底色盖住（看起来像"背景没生效"）。
+ * 现在改成：底图挂在 html 上（永远在最底层，且 cover 铺满不变形），
+ * body 完全透明，遮罩单独一层，保证文字和棋盘清晰。
+ */
+html{
+  background-color:#0b0812;
+  background-image:var(--bg-url,url("background.jpg"));
+  background-size:cover;          /* 整张图铺满，按比例裁切，不拉伸变形 */
+  background-position:center center;
+  background-repeat:no-repeat;
+  background-attachment:fixed;    /* 滚动时背景固定，视觉更稳 */
+}
 body{
   font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   color:#f6f1ff;
-  background:#0b0812;
+  background:transparent;
   overflow-x:hidden;
   -webkit-font-smoothing:antialiased;
 }
-/* 背景图 + 半透明遮罩（不拉伸变形，随窗口自适应） */
+/* 统一遮罩层：压暗 + 紫粉氛围，保证棋盘/文字对比度 */
 body::before{
-  content:"";position:fixed;inset:0;z-index:-2;
-  /* 默认 background.jpg；若文件名不同（jpeg/png/webp），下面的 JS 会自动探测并覆盖 --bg-url */
-  background-image:var(--bg-url,url("background.jpg"));
-  background-size:cover;
-  background-position:center;
-  background-repeat:no-repeat;
-  background-color:#140d22;
-}
-body::after{
-  content:"";position:fixed;inset:0;z-index:-1;
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
   background:
-    radial-gradient(120% 70% at 50% 0%,rgba(140,80,220,.32),transparent 60%),
-    radial-gradient(90% 60% at 50% 100%,rgba(255,110,170,.16),transparent 65%),
-    rgba(9,6,18,.68);
+    radial-gradient(120% 70% at 50% 0%,rgba(140,80,220,.30),transparent 62%),
+    radial-gradient(90% 60% at 50% 100%,rgba(255,110,170,.16),transparent 66%),
+    linear-gradient(rgba(9,6,18,.62),rgba(9,6,18,.72));
+  backdrop-filter:saturate(1.05);
 }
 
 :root{
@@ -130,10 +136,9 @@ input:focus{border-color:var(--pink)}
   font-size:13px;font-weight:800;letter-spacing:.14em;
   background:linear-gradient(90deg,#ffd1e6,#c9a7ff,#ffe6b0);
   -webkit-background-clip:text;background-clip:text;color:transparent;
-  white-space:nowrap;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;flex:none;min-width:0;overflow:hidden;text-overflow:ellipsis;
 }
-@media(max-width:360px){.brand{font-size:11px;letter-spacing:.06em}}
-@media(max-width:330px){.brand{display:none}}
+@media(max-width:430px){.brand{display:none}}
 .room-chip{
   display:flex;align-items:center;gap:5px;flex:none;
   background:rgba(255,255,255,.1);border:1px solid var(--line);
@@ -179,10 +184,10 @@ input:focus{border-color:var(--pink)}
   width:min(100%,var(--board-max));
   aspect-ratio:1/1;
   display:grid;
-  grid-template-columns:repeat(10,1fr); /* 10×10 外圈 = 36 格（每边 9 格含一个角） */
-  grid-template-rows:repeat(10,1fr);
-  gap:1.5px;
-  padding:2px;
+  grid-template-columns:repeat(8,1fr); /* v7：8×8 外圈 = 28 格，格子更大、长曲目名放得下 */
+  grid-template-rows:repeat(8,1fr);
+  gap:2px;
+  padding:3px;
   border-radius:16px;
   background:linear-gradient(160deg,rgba(58,36,92,.72),rgba(22,14,40,.82));
   border:1px solid rgba(255,255,255,.13);
@@ -191,7 +196,7 @@ input:focus{border-color:var(--pink)}
 }
 
 @media(max-width:959px){
-  #board{width:min(100%,max(276px,calc(100dvh - 262px)))}
+  #board{width:min(100%,max(300px,calc(100dvh - 240px)))}
 }
 @media(min-width:960px){
   #board{width:min(100%,var(--board-max),calc(100dvh - 92px))}
@@ -199,7 +204,7 @@ input:focus{border-color:var(--pink)}
 
 /* 中心面板 */
 #board-center{
-  grid-column:2/10;grid-row:2/10;
+  grid-column:2/8;grid-row:2/8;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:6px;padding:6px;text-align:center;
   border-radius:12px;
@@ -225,12 +230,43 @@ input:focus{border-color:var(--pink)}
 }
 .die i{background:#2a1b3d;border-radius:50%;opacity:0}
 .die i.on{opacity:1}
-.die.rolling{animation:shake .35s linear infinite}
-@keyframes shake{
-  0%{transform:rotate(-8deg) translateY(0)}
-  50%{transform:rotate(10deg) translateY(-2px)}
-  100%{transform:rotate(-8deg) translateY(0)}
+.die{
+  transform-style:preserve-3d;
+  transition:box-shadow .2s;
+  will-change:transform;
+  position:relative;
 }
+/* 抛掷：抬升 + 三轴旋转 + 缩放回弹，模拟真实晃动 */
+.die.rolling{animation:diceTumble .46s cubic-bezier(.32,.06,.36,1) infinite}
+@keyframes diceTumble{
+  0%{transform:translateY(0) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1)}
+  22%{transform:translateY(-34%) rotateX(118deg) rotateY(58deg) rotateZ(-14deg) scale(1.07)}
+  48%{transform:translateY(6%) rotateX(226deg) rotateY(152deg) rotateZ(10deg) scale(.97)}
+  72%{transform:translateY(-20%) rotateX(312deg) rotateY(246deg) rotateZ(-7deg) scale(1.05)}
+  100%{transform:translateY(0) rotateX(360deg) rotateY(360deg) rotateZ(0deg) scale(1)}
+}
+/* 落定：快速回弹一次，配合点数一次性翻转，避免"数字硬跳" */
+.die.settle{animation:diceSettle .4s cubic-bezier(.2,1.5,.4,1)}
+@keyframes diceSettle{
+  0%{transform:scale(.88) rotateZ(-7deg)}
+  58%{transform:scale(1.1) rotateZ(3deg)}
+  100%{transform:scale(1) rotateZ(0deg)}
+}
+/* 点数翻转：滚动时每格点做一次缩放淡出淡入 */
+.die i{transition:opacity .09s ease,transform .09s ease}
+.die.rolling i{animation:pipFlip .16s linear infinite}
+@keyframes pipFlip{
+  0%{transform:scale(.55);opacity:.25}
+  60%{transform:scale(1.12);opacity:1}
+  100%{transform:scale(1);opacity:1}
+}
+/* 骰子下的投影，抛起来时变淡变宽 */
+.dice-row{perspective:420px}
+.die::after{
+  content:"";position:absolute;left:12%;right:12%;bottom:-7px;height:6px;border-radius:50%;
+  background:rgba(0,0,0,.45);filter:blur(3px);opacity:.7;transition:opacity .2s;
+}
+.die.rolling::after{opacity:.25}
 .center-hint{
   font-size:calc(var(--cell)*.19);color:rgba(255,255,255,.55);line-height:1.35;
   padding:0 4px;max-height:2.6em;overflow:hidden;
@@ -248,115 +284,128 @@ input:focus{border-color:var(--pink)}
 .wait-chip i{width:7px;height:7px;border-radius:50%;flex:none;display:block}
 .wait-hint{font-size:calc(var(--cell)*.19);color:rgba(255,255,255,.55);line-height:1.4}
 
-/* 格子 */
+/* ==========================================================
+ * 格子（v7 重做）
+ *  - 整格用「品类色」低透明度铺满，而不是只描边
+ *  - 名字支持 3~4 行 + 按长度自动缩字号，长曲目名不截断
+ *  - 归属：正中央圆形徽章（顶部高光描边 + 编号），房屋叠在徽章下方
+ * ========================================================== */
 .tile{
   position:relative;overflow:hidden;
-  border-radius:5px;
-  background:rgba(255,255,255,.055);
-  border:1px solid rgba(255,255,255,.1);
+  border-radius:6px;
+  background:rgba(18,12,30,.55);
+  border:1px solid rgba(255,255,255,.12);
   display:flex;flex-direction:column;
-  /* 字号上限 = 格子的 29%，防止放到最大时把格子撑破 */
-  font-size:clamp(7.5px,calc(var(--cell)*.215*var(--fs-k)),calc(var(--cell)*.3));
-  line-height:1.02;
+  font-size:var(--tfs,calc(var(--cell)*.2));
+  line-height:1.04;
   padding:1px;
-  transition:box-shadow .2s,background .2s;
+  transition:box-shadow .2s,transform .2s;
 }
-.tile.corner{background:linear-gradient(160deg,rgba(255,214,120,.22),rgba(255,255,255,.05));border-color:rgba(255,214,120,.35)}
-.tile.event{background:linear-gradient(160deg,rgba(165,107,255,.26),rgba(255,255,255,.05))}
-.tile.mine{background:rgba(255,255,255,.16)}
+/* 品类色铺满整格（低透明度，保证文字可读） */
+.tile .tfill{
+  position:absolute;inset:0;z-index:0;pointer-events:none;
+  background:var(--tc,#8a7bb8);
+  opacity:.3;
+  border-radius:5px;
+}
+.tile.special .tfill{opacity:.26}
+.tile.corner{background:linear-gradient(160deg,rgba(255,214,120,.2),rgba(255,255,255,.04));border-color:rgba(255,214,120,.38)}
+.tile.event{background:linear-gradient(160deg,rgba(165,107,255,.24),rgba(255,255,255,.04))}
+.tile.mine{box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35)}
 .tile.hit{animation:hit .7s ease}
 @keyframes hit{0%,100%{filter:none}40%{filter:brightness(1.7)}}
-.tile .bar{height:calc(var(--cell)*.17);border-radius:2px 2px 0 0;flex:none;background:rgba(255,255,255,.25)}
+
+/* 顶部专辑细条（保留一点层次，不占太多高度） */
+.tile .bar{height:calc(var(--cell)*.045);border-radius:2px 2px 0 0;flex:none;background:var(--tc,#fff);position:relative;z-index:2}
+
+/* 名字：3~4 行自适应，字号由 JS 按名字长度写入 --tfs */
 .tile .tname{
-  flex:1;min-height:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
-  overflow:hidden;text-overflow:ellipsis;text-align:center;
-  padding:1px 0;font-weight:700;word-break:normal;overflow-wrap:normal;hyphens:none;
+  position:relative;z-index:2;
+  flex:1;min-height:0;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;
+  overflow:hidden;text-align:center;
+  padding:1px 1px 0;font-weight:800;
+  word-break:normal;overflow-wrap:normal;hyphens:none;
+  text-shadow:0 1px 2px rgba(0,0,0,.75);
 }
-.tile .tprice{text-align:center;opacity:.8;font-size:.85em;flex:0 0 auto;white-space:nowrap;overflow:hidden;max-width:100%}
-/* ---------- 地产归属：整格染色 + 正中央的归属徽章 ---------- */
-.tile .tint{
-  position:absolute;inset:0;border-radius:4px;
-  background:transparent;opacity:.3;pointer-events:none;z-index:0;
+.tile .tprice{
+  position:relative;z-index:2;text-align:center;opacity:.92;
+  font-size:.86em;flex:0 0 auto;white-space:nowrap;overflow:hidden;
+  text-shadow:0 1px 2px rgba(0,0,0,.8);
 }
-.tile.owned .tint{background:var(--own-color,rgba(255,255,255,.2))}
+/* 功能地产：图标 + 效果标签 */
+.tile .sicon{
+  position:relative;z-index:2;display:block;
+  text-align:center;line-height:1;flex:none;
+  font-size:calc(var(--cell)*.19);opacity:.95;
+  padding-top:1px;
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.8));
+}
+.tile.special{border-style:dashed;border-color:rgba(255,255,255,.28)}
+.tile .fntag{
+  position:absolute;left:0;right:0;bottom:0;z-index:3;
+  height:calc(var(--cell)*.2);display:flex;align-items:center;justify-content:center;gap:1px;
+  font-size:calc(var(--cell)*.13);line-height:1;text-align:center;
+  color:#1a1024;background:var(--tc,#b07cff);
+  padding:1px 0;font-weight:800;letter-spacing:0;
+  opacity:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.tile.special{padding-bottom:calc(var(--cell)*.22)}
+/* 320px 级小格：标签条再压一点，把空间让给名字 */
+#board.tiny-cell .tile.special{padding-bottom:calc(var(--cell)*.18)}
+#board.tiny-cell .tile .fntag{height:calc(var(--cell)*.16);font-size:calc(var(--cell)*.115)}
+#board.tiny-cell .tile .tname{line-height:1}
+.tile.special .tprice{display:none}
+.tile.special .tname{-webkit-line-clamp:3;line-height:1.02}
+
+/* ---------- 归属徽章：正中央圆形 + 顶部高光 + 编号 ---------- */
 .tile .obadge{
-  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.6);
-  z-index:3;display:none;align-items:center;justify-content:center;
+  position:absolute;left:50%;top:60%;
+  transform:translate(-50%,-50%) scale(.55);
+  z-index:4;display:none;align-items:center;justify-content:center;
   width:calc(var(--cell)*.36);height:calc(var(--cell)*.36);
-  min-width:12px;min-height:12px;border-radius:50%;
-  font-size:calc(var(--cell)*.21*var(--fs-k));font-weight:900;line-height:1;
-  color:#180f26;letter-spacing:-.03em;text-indent:-.02em;
-  background:var(--own-color,#fff);
+  border-radius:50%;
+  font-size:calc(var(--cell)*.24);font-weight:900;line-height:1;
+  color:#180f26;text-shadow:0 1px 0 rgba(255,255,255,.45);
+  background:radial-gradient(circle at 50% 22%,rgba(255,255,255,.85),var(--own-color,#fff) 46%,var(--own-color,#fff) 100%);
   border:2px solid rgba(255,255,255,.95);
-  box-shadow:0 0 0 2px rgba(20,10,35,.55),0 3px 10px rgba(0,0,0,.6);
-  opacity:0;transition:transform .18s ease,opacity .18s ease;
+  box-shadow:
+    0 0 0 2px rgba(16,9,28,.65),
+    0 4px 12px rgba(0,0,0,.65),
+    inset 0 3px 6px rgba(255,255,255,.55),
+    inset 0 -4px 8px rgba(0,0,0,.18);
+  opacity:0;transition:transform .2s cubic-bezier(.34,1.56,.64,1),opacity .18s ease;
   pointer-events:none;
 }
 .tile.owned .obadge{display:flex;opacity:1;transform:translate(-50%,-50%) scale(1)}
-/* 归属后：名字让位给徽章，文字贴顶、底部价格常显 */
-.tile.owned .tname{
-  font-size:.84em;
-  -webkit-line-clamp:1;
-  align-self:flex-start;
-  padding-top:0;
-  opacity:.96;
-  text-shadow:0 1px 3px rgba(0,0,0,.9);
-}
-/* 归属格：价格沉到底部一行，中央留给归属徽章，名字贴顶不被打断 */
-.tile.owned .tprice{
-  position:absolute;bottom:.5px;left:0;right:0;
-  font-size:.68em;opacity:.92;z-index:2;
-  text-shadow:0 1px 3px rgba(0,0,0,.9);
-}
-.tile.owned .obadge{top:54%}
-/* 小格子（手机）：归属性价比优先——名字给两行、徽章居中、价格让位 */
-#board.small-cell .tile.owned .tname{-webkit-line-clamp:2;font-size:.9em;line-height:1.02}
-#board.small-cell .tile.owned .tprice{display:none}
-#board.small-cell .tile.owned .obadge{top:70%;width:calc(var(--cell)*.34);height:calc(var(--cell)*.34);min-width:11px;min-height:11px;font-size:calc(var(--cell)*.2*var(--fs-k))}
-#board.small-cell .tile .houses{bottom:1px}
-.tile.owned .bar{opacity:.9}
-/* 超小格子（≈320px 屏幕）：价格让位，名字优先，避免文字互相压字 */
-#board.tiny-cell .tile .tprice{display:none}
-#board.tiny-cell .tile{font-size:clamp(6.5px,calc(var(--cell)*.3*var(--fs-k)),9.5px)}
-#board.tiny-cell .tile .tname{-webkit-line-clamp:2;line-height:1.04;font-weight:800}
-#board.tiny-cell .tile .bar{height:calc(var(--cell)*.1)}
-#board.tiny-cell .tile.owned .tname{-webkit-line-clamp:2}
-#board.tiny-cell .tile .obadge{width:calc(var(--cell)*.4);height:calc(var(--cell)*.4);font-size:calc(var(--cell)*.26*var(--fs-k))}
+.tile.owned.special .obadge{top:56%}
+.tile.owned .tname{opacity:.95;margin-bottom:calc(var(--cell)*.5)}
+.tile.owned .tprice{display:none}
+.tile.owned .tfill{opacity:.22}
+.tile.mortgaged-tile .obadge{filter:grayscale(.75) brightness(.85)}
 
-/* 功能型地产 */
-.tile.special{
-  background:linear-gradient(160deg,rgba(176,124,255,.22),rgba(255,255,255,.04));
-  border-color:rgba(176,124,255,.55);
-  border-style:dashed;
-}
-.tile .sicon{
-  position:absolute;right:1px;top:1px;z-index:2;
-  font-size:calc(var(--cell)*.2);line-height:1;opacity:.9;
-}
-.tile.special .tname{color:#efe3ff}
-/* 房屋：底部一排金色小方块（Encore = 一条金色横条） */
+/* 房屋：叠在徽章下方，金色；Encore 变成一条金色横条 */
 .tile .houses{
-  position:absolute;left:0;right:0;bottom:calc(var(--cell)*.2);
-  display:flex;justify-content:center;align-items:center;gap:1px;
-  z-index:2;pointer-events:none;
+  position:absolute;left:0;right:0;top:calc(60% + var(--cell)*.2);
+  display:flex;justify-content:center;align-items:center;gap:2px;
+  z-index:3;pointer-events:none;
 }
 .tile .houses b{
   display:block;width:calc(var(--cell)*.1);height:calc(var(--cell)*.1);
-  min-width:3px;min-height:3px;border-radius:1px;background:#ffd479;
-  box-shadow:0 0 4px rgba(0,0,0,.65);
+  min-width:3px;min-height:3px;border-radius:1.5px;
+  background:linear-gradient(180deg,#fff0c2,#ffc14d);
+  box-shadow:0 0 4px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.8);
 }
 .tile .houses.encore b{
-  width:70%;height:calc(var(--cell)*.11);min-height:3px;border-radius:2px;
-  background:linear-gradient(90deg,#ffd479,#fff3cf,#ffd479);
+  width:64%;height:calc(var(--cell)*.09);min-height:3px;border-radius:2px;
+  background:linear-gradient(90deg,#ffd479,#fff6dc,#ffd479);
+  box-shadow:0 0 6px rgba(255,212,121,.75);
 }
-.tile.owned{background:rgba(255,255,255,.1)}
-.tile.owned .tprice{padding-right:calc(var(--cell)*.14)}
 .tile.mortgaged-tile{opacity:.55}
-.tile .jail-tag{position:absolute;right:1px;top:1px;font-size:.85em;opacity:.8}
-.tile.corner .tname{-webkit-line-clamp:3;font-weight:800;font-size:1em;padding:2px 1px 0}
-.tile .corner-icon{font-size:.95em;line-height:1.1;text-align:center;opacity:.9;flex:none}
-.tile.corner,.tile.event{justify-content:center}
-.tile.corner .tname,.tile.event .tname{flex:0 1 auto}
+.tile .jail-tag{position:absolute;right:1px;top:1px;font-size:.85em;opacity:.85;z-index:3}
+.tile.corner,.tile.event{justify-content:center;background:rgba(24,16,38,.55)}
+.tile.corner .tname,.tile.event .tname{flex:0 1 auto;-webkit-line-clamp:3;font-weight:800}
+.tile .corner-icon{font-size:calc(var(--cell)*.34);line-height:1.05;text-align:center;opacity:.95;flex:none;z-index:2}
 
 /* 棋子层 */
 #tokens{position:absolute;inset:0;pointer-events:none}
@@ -655,7 +704,7 @@ input:focus{border-color:var(--pink)}
   .econ-chip{font-size:10px;padding:3px 6px}
 }
 
-/* 经济指数胶囊 */
+/* 通胀系数胶囊 */
 .econ-chip{
   flex:none;display:flex;align-items:center;gap:4px;
   padding:5px 9px;border-radius:10px;font-size:11px;font-weight:700;
@@ -697,7 +746,7 @@ input:focus{border-color:var(--pink)}
   <div id="topbar">
     <span class="brand">ERAS MONOPOLY</span>
     <span class="room-chip" id="room-chip">房间 <b>----</b></span>
-    <span class="econ-chip" id="econ-chip" title="经济指数：全场资金越高，价格与租金越高">×1.00</span>
+    <span class="econ-chip" id="econ-chip" title="通胀系数：每完成一整轮上涨">通胀 ×1.00</span>
     <span class="net-chip on" id="net-chip" title="连接状态">
       <i></i><b>在线</b>
     </span>
@@ -908,7 +957,13 @@ bgm.volume = 0.55;
       若扩展名或大小写不同，这里会自动兜底，避免"文件明明放了却没声"
    ========================================================== */
 const MUSIC_SOURCES = ['opalite.mp3', 'opalite.m4a', 'opalite.ogg', 'opalite.wav', 'music.mp3', 'bgm.mp3'];
-const BG_SOURCES = ['background.jpg', 'background.jpeg', 'background.png', 'background.webp', 'bg.jpg'];
+/* 背景图候选名：常见拼写错误（backgroud）也一起试，避免"文件明明放了却没生效" */
+const BG_SOURCES = [
+  'background.jpg', 'background.jpeg', 'background.png', 'background.webp',
+  'backgroud.jpg', 'backgroud.jpeg', 'backgroud.png', 'backgroud.webp',
+  'Background.jpg', 'Background.JPG', 'BACKGROUND.jpg',
+  'bg.jpg', 'bg.png', 'bg.webp',
+];
 const IS_FILE_PROTOCOL = location.protocol === 'file:';
 
 async function headOK(url) {
@@ -943,7 +998,9 @@ async function probeBackground() {
       img.src = name;
     });
     if (ok) {
+      // 背景图挂在 html 上（见 CSS），这里只负责把探测到的文件名写进变量
       document.documentElement.style.setProperty('--bg-url', 'url("' + name + '")');
+      console.info('[eras] 背景图已加载：' + name);
       return name;
     }
   }
@@ -1100,15 +1157,25 @@ fetch('/api/board')
 /* ==========================================================
  * 棋盘坐标：0 号格在右下角，逆时针一圈
  * ========================================================== */
-const GRID = 10; // 棋盘网格边长（10×10 外圈共 36 格）
+const GRID = 8; // v7：8×8 外圈 = 28 格（格子更大，长曲目名可完整显示）
 
-/* 0 号格在右下角，沿棋盘逆时针一圈
- * 底边 0..9（右→左）→ 左边 10..18（下→上）→ 顶边 19..27（左→右）→ 右边 28..35（上→下） */
+/* 0 号格在右下角，沿棋盘逆时针一圈：
+ * 底边 0..7（右→左）→ 左边 8..14（下→上）→ 顶边 15..21（左→右）→ 右边 22..27（上→下） */
 function cellOf(i) {
-  if (i <= 9) return { col: GRID - i, row: GRID };
-  if (i <= 18) return { col: 1, row: GRID - (i - 10 + 1) };
-  if (i <= 27) return { col: 1 + (i - 18), row: 1 };
-  return { col: GRID, row: 1 + (i - 27) };
+  if (i <= 7) return { col: GRID - i, row: GRID };
+  if (i <= 14) return { col: 1, row: GRID - (i - 7) };
+  if (i <= 21) return { col: 1 + (i - 14), row: 1 };
+  return { col: GRID, row: 1 + (i - 21) };
+}
+
+/** 名字越长字号越小（保证 3~4 行内完整显示、不截断） */
+function tfsFor(name) {
+  const len = String(name || '').length;
+  if (len <= 8) return 0.215;
+  if (len <= 12) return 0.19;
+  if (len <= 16) return 0.172;
+  if (len <= 21) return 0.155;
+  return 0.142;
 }
 
 function buildBoard() {
@@ -1124,21 +1191,26 @@ function buildBoard() {
     el.dataset.i = i;
 
     if (tile.type === 'property' || tile.type === 'special') {
-      // 功能地产单独一套视觉：金色虚线边 + 类型图标
+      // 功能地产：虚线边 + 类型图标 + 底部效果标签
       if (tile.type === 'special') el.classList.add('special');
+      el.style.setProperty('--tc', tile.color || '#8a7bb8');
+      el.style.setProperty('--tfs', 'calc(var(--cell) * ' + tfsFor(tile.name) + ')');
+      el.dataset.len = String((tile.name || '').length);
       el.innerHTML =
-        '<div class="tint"></div>' +
-        '<div class="bar" style="background:' + tile.color + '"></div>' +
-        '<span class="obadge"></span>' +                                  /* 归属徽章：格子正中央 */
-        (tile.type === 'special' ? '<span class="sicon">' + (tile.icon || '✨') + '</span>' : '') +
-        '<div class="tname">' + (tile.short || tile.name) + '</div>' +
+        '<div class="tfill"></div>' +
+        '<div class="bar"></div>' +
+        '<span class="obadge"></span>' +
+        '<div class="tname">' + escapeHtml(tile.name) + '</div>' +
         '<div class="tprice">' + money(tile.price) + '</div>' +
-        '<div class="houses"></div>';
+        '<div class="houses"></div>' +
+        (tile.type === 'special' && tile.tag
+          ? '<div class="fntag">' + (tile.icon || '✨') + ' ' + escapeHtml(tile.tag) + '</div>'
+          : '');
     } else if (tile.type === 'event') {
-      el.innerHTML = '<div class="corner-icon">🎴</div><div class="tname">' + (tile.short || tile.name) + '</div>';
+      el.innerHTML = '<div class="corner-icon">🎴</div><div class="tname">' + escapeHtml(tile.short || tile.name) + '</div>';
     } else {
       const icon = { go: '🎤', jail: '🚧', parking: '🎧', gotojail: '👮' }[tile.type] || '✨';
-      el.innerHTML = '<div class="corner-icon">' + icon + '</div><div class="tname">' + (tile.short || tile.name) + '</div>';
+      el.innerHTML = '<div class="corner-icon">' + icon + '</div><div class="tname">' + escapeHtml(tile.short || tile.name) + '</div>';
     }
 
     el.addEventListener('click', () => showTileInfo(i));
@@ -1159,18 +1231,60 @@ function buildBoard() {
   }
 }
 
+/** 逐个格子实测：名字放不下就一点点缩字号（最小 5.2px），保证长曲目名不被截断 */
+function fitTileText() {
+  const cell = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cell')) || 40;
+  Object.keys(tileEls).forEach((k) => {
+    const el = tileEls[k];
+    if (!el) return;
+    const name = el.querySelector('.tname');
+    if (!name || !name.firstChild) return;
+    const special = el.classList.contains('special');
+    const owned = el.classList.contains('owned');
+    const base = cell * (special ? 0.2 : owned ? 0.185 : 0.215);
+    const txt = (name.textContent || '').trim();
+    const oneLine = !/\s/.test(txt) && txt.length <= 6 && cell >= 38;
+    name.style.letterSpacing = oneLine && txt.length >= 5 ? '-0.045em' : '';
+    name.style.webkitLineClamp = '20';
+
+    /* 用 Range 量真实行盒数量：tname 是 flex 子项会被拉高，
+       scrollHeight 永远等于盒子高度，不能用它判断文字是否放得下 */
+    const range = document.createRange();
+    let fs = base;
+    let guard = 0;
+    const over = () => {
+      name.style.fontSize = fs.toFixed(2) + 'px';
+      range.selectNodeContents(name);
+      const rects = range.getClientRects();
+      const lines = rects.length || 1;
+      if (name.scrollWidth > name.clientWidth + 1) return true;
+      if (oneLine) return lines > 1;
+      const lh = parseFloat(getComputedStyle(name).lineHeight) || fs * 1.1;
+      return lines * lh > name.clientHeight + 1;
+    };
+    const minFs = oneLine ? 7.2 : 5.2;
+    while (over() && fs > minFs && guard < 60) {
+      fs -= 0.2;
+      guard += 1;
+    }
+    name.style.fontSize = fs.toFixed(2) + 'px';
+    name.style.webkitLineClamp = '';
+  });
+}
+
 function syncCellSize() {
   const b = $('board');
   if (!b) return;
   const w = b.clientWidth;
   if (!w) return;                      // 隐藏状态（大厅）时不要写死 16px
-  const cell = (w - 4 - 13.5) / GRID;  // 扣除 padding(2*2) 与 gap(1.5*9≈13.5)
+  const cell = (w - 6 - 14) / GRID;    // 扣除 padding(3*2) 与 gap(2*(8-1)=14)
   const px = Math.max(14, cell);
   document.documentElement.style.setProperty('--cell', px + 'px');
   b.classList.toggle('small-cell', px < 42); // 小格子改用紧凑排版
   b.classList.toggle('tiny-cell', px < 32);  // 320px 级别：再降一档，隐藏价格保文字
 
   App._cellW = w;
+  fitTileText();
   renderTokens(true);
 }
 
@@ -1213,9 +1327,12 @@ function renderHeader() {
   const room = App.room;
   $('room-chip').innerHTML = '房间 <b>' + room.code + '</b>';
   const k = econK();
+  const rounds = (room.economy && room.economy.rounds) || 0;
   const chip = $('econ-chip');
-  chip.textContent = '×' + k.toFixed(2);
-  chip.title = '经济指数 ×' + k.toFixed(2) + '：全场总资金越高，地价 / 租金 / 罚款越高（0.85–2.0）';
+  chip.textContent = '通胀 ×' + k.toFixed(2);
+  chip.title = '通胀系数 ×' + k.toFixed(2) + '：每走完一整轮（第 ' + rounds +
+    ' 轮）上涨 ' + Math.round(((App.cfg && App.cfg.rules.inflationStep) || 0.06) * 100) +
+    '%，租金 / 地价 / 升级费 / 罚款同步上涨';
 }
 
 function renderTiles() {
@@ -1241,9 +1358,11 @@ function renderTiles() {
     const badge = el.querySelector('.obadge');
     if (badge) {
       if (owner) {
-        badge.style.background = owner.color;
+        // 徽章本体是「玩家配色 + 顶部高光」的圆形，编号 1~4 与底部玩家卡一一对应
+        badge.style.setProperty('--own-color', owner.color);
         badge.textContent = String(tokenNo(owner));
-        badge.title = owner.name + (st.mortgaged ? '（已抵押）' : '');
+        badge.title = owner.name + (st.mortgaged ? '（已抵押）' : '') +
+          (tile.type === 'property' ? ' · ' + ((st.houses || 0) >= 5 ? 'Encore 场馆' : (st.houses || 0) + ' 栋房') : '');
       } else {
         badge.textContent = '';
       }
@@ -1274,13 +1393,14 @@ function renderTiles() {
     if (!owner) {
       priceEl.textContent = money(px(tile.price));
     } else if (tile.type === 'special') {
-      priceEl.textContent = '💠 ' + money(px(tile.rent[0] || 0));
+      priceEl.textContent = money(px(tile.rent[0] || 0));
     } else if (n >= 5) {
       priceEl.textContent = 'Encore ' + money(px(tile.rent[5] || 0));
     } else {
       priceEl.textContent = money(px(tile.rent[n] || 0));
     }
   });
+  fitTileText();
 }
 
 function renderPlayers() {
@@ -1297,6 +1417,8 @@ function renderPlayers() {
       tags.push('<span class="badge">后台 ' + (p.jailDoubles || 0) + '/' + need + '</span>');
     }
     if (p.jailCards) tags.push('<span class="badge">免狱×' + p.jailCards + '</span>');
+    if (p.freePass) tags.push('<span class="badge">免单×' + p.freePass + '</span>');
+    if (p.skipTurns) tags.push('<span class="badge">酒店休息×' + p.skipTurns + '</span>');
     if (!p.connected) tags.push('<span class="badge">掉线</span>');
     if (p.id === room.hostId) tags.push('<span class="badge">房主</span>');
     card.innerHTML =
@@ -1353,9 +1475,11 @@ function renderCenter() {
     '<div class="center-hint" id="center-hint"></div>' +
     '<div class="auto-tip" id="auto-tip" style="display:none"></div>';
 
-  const d = room.dice || [1, 1];
-  renderDie($('die1'), d[0]);
-  renderDie($('die2'), d[1]);
+  if (!App.rollAnim) {
+    const d = room.dice || [1, 1];
+    renderDie($('die1'), d[0]);
+    renderDie($('die2'), d[1]);
+  }
 
   let hint = '';
   if (room.phase === 'over') hint = '🎉 本局结束';
@@ -1491,7 +1615,9 @@ function playCardAnim(ev) {
 function showFx(room) {
   const e = room && room.lastEvent;
   if (!e || !e.at) return;
-  if (!fxInited) { fxInited = true; lastFxAt = e.at; return; } // 首帧不上报旧事件
+  /* 首帧只用来对齐基线：老事件不补弹。开局那一刻先对齐一次，
+     之后第一次抽卡/收租就能正常弹出，不会被吞掉 */
+  if (!fxInited) { fxInited = true; lastFxAt = e.at; return; }
   if (e.at === lastFxAt) return;
   lastFxAt = e.at;
 
@@ -1800,7 +1926,7 @@ function showBuyPrompt(tileId) {
     (tile.type === 'special'
       ? '使用费 ' + money(px(tile.rent[0])) + '（功能地产不可升级）'
       : '基础租金 ' + money(px(tile.rent[0])) + ' ｜ 满级租金 ' + money(px(tile.rent[5]))) +
-    '<br><span style="opacity:.65;font-size:11px">随经济指数 ×' + econK().toFixed(2) + ' 动态浮动</span></div>' +
+    '<br><span style="opacity:.65;font-size:11px">随通胀系数 ×' + econK().toFixed(2) + ' 动态浮动</span></div>' +
     '<div class="modal-actions">' +
     '<button class="ghost" id="m-pass">放弃</button>' +
     '<button class="primary" id="m-buy" ' + (can ? '' : 'disabled') + '>' + (can ? '买下' : '资金不足') + '</button>' +
@@ -1837,7 +1963,7 @@ function showUpgradePrompt() {
     ' ｜ 租金 ' + money(curRent) + '<br>' +
     '升级到 <b>' + nextLabel + '</b> 后租金变为 <b style="color:#ffd479">' + money(nextRent) + '</b><br>' +
     '升级费用 <b>' + money(cost) + '</b> ｜ 现金 ' + money(me().money) +
-    '<br><span style="opacity:.65;font-size:11px">费用随经济指数 ×' + econK().toFixed(2) + ' 浮动</span></div>' +
+    '<br><span style="opacity:.65;font-size:11px">费用随通胀系数 ×' + econK().toFixed(2) + ' 浮动</span></div>' +
     '<div class="modal-actions">' +
     '<button class="ghost" id="u-no">先不升级</button>' +
     '<button class="primary" id="u-yes" ' + (canPay ? '' : 'disabled') + '>' + (canPay ? '升级 ' + money(cost) : '现金不足') + '</button>' +
@@ -2164,7 +2290,7 @@ function showTileInfo(i) {
     html += '<div class="sub">每次经过或停留，领取 ' + money(px(App.cfg.rules.passGoBonus)) + '。</div>';
   } else if (t.type === 'jail') {
     html += '<div class="sub">入狱后要等到下一回合才能行动；连续掷出 ' + (App.cfg.rules.jailDoublesNeeded || 2) +
-      ' 次对子可自动出狱，也可以直接缴纳 ' + money(px(App.cfg.rules.jailFine)) + ' 保释金（金额随经济指数浮动）。</div>';
+      ' 次对子可自动出狱，也可以直接缴纳 ' + money(px(App.cfg.rules.jailFine)) + ' 保释金（金额随通胀浮动）。</div>';
   } else if (t.type === 'parking') {
     html += '<div class="sub">安全的休息区，什么都不发生，调整一下耳返。</div>';
   } else if (t.type === 'gotojail') {
@@ -2404,18 +2530,50 @@ $('roomcode').addEventListener('input', (e) => {
 /* ==========================================================
  * 主操作
  * ========================================================== */
+/* ---------- 骰子抛掷动画（v7） ----------
+ * 点击 → 两颗骰子抬起、三轴翻滚、点数快速翻转；
+ * 服务端结果回来（或 950ms 兜底）→ 落定回弹，显示真实点数。
+ */
+function beginDiceRoll() {
+  const els = [$('die1'), $('die2')].filter(Boolean);
+  if (!els.length) return;
+  App.rollAnim = true;
+  clearInterval(App._rollFaceTimer);
+  clearTimeout(App._rollSettleTimer);
+  els.forEach((el) => {
+    el.classList.remove('settle');
+    el.classList.add('rolling');
+  });
+  // 翻滚期间点数乱跳
+  App._rollFaceTimer = setInterval(() => {
+    els.forEach((el) => renderDie(el, 1 + Math.floor(Math.random() * 6)));
+  }, 62);
+  // 兜底：900ms 后无论有没有新状态都落定
+  App._rollSettleTimer = setTimeout(() => settleDice(), 900);
+}
+
+function settleDice(diceOverride) {
+  const els = [$('die1'), $('die2')].filter(Boolean);
+  clearInterval(App._rollFaceTimer);
+  clearTimeout(App._rollSettleTimer);
+  if (!els.length) return;
+  els.forEach((el) => {
+    el.classList.remove('rolling');
+    el.classList.add('settle');
+  });
+  const d = diceOverride || (App.room && App.room.dice) || [1, 1];
+  renderDie(els[0], d[0]);
+  if (els[1]) renderDie(els[1], d[1]);
+  blip('dice');
+  setTimeout(() => {
+    els.forEach((el) => el.classList.remove('settle'));
+    App.rollAnim = false;
+  }, 420);
+}
+
 $('btn-roll').onclick = () => {
   blip('dice');
-  const d1 = $('die1');
-  const d2 = $('die2');
-  if (d1 && d2) {
-    d1.classList.add('rolling');
-    d2.classList.add('rolling');
-    setTimeout(() => {
-      d1.classList.remove('rolling');
-      d2.classList.remove('rolling');
-    }, 420);
-  }
+  beginDiceRoll();
   act('game:roll');
 };
 
@@ -2561,6 +2719,7 @@ window.addEventListener('offline', () => setNet('off', '离线'));
 
 socket.on('state', (state) => {
   clearPending();
+  if (App.rollAnim && state.dice) settleDice(state.dice);
   App.online = true;
 
   /* 时钟校准：倒计时用服务端时间算，手机时间差几分钟也不会显示成负数 */
@@ -2575,6 +2734,11 @@ socket.on('state', (state) => {
 
   App.room = state;
   App.rejoin = { code: state.code, name: App.name };
+  /* 开局瞬间对齐事件基线，避免"第一次抽卡被当成历史事件吞掉" */
+  if (!fxInited && state.started && state.lastEvent && state.lastEvent.at) {
+    fxInited = true;
+    lastFxAt = state.lastEvent.at;
+  }
   if (!App.myId) App.myId = socket.id;
 
   /* 自己不在玩家列表里（重连后 socket.id 变了）：问服务端要一次身份 */

@@ -20,32 +20,41 @@ const PORT = process.env.PORT || 3000;
  * 想调难度、经济节奏，只改这里就够了
  * ============================================================ */
 const RULES = {
-  startMoney: 1800, // 开局资金（v5 上调：给得起新租金档位）
+  startMoney: 1800, // 开局资金
   passGoBonus: 250, // 经过起点（Eras Tour 开场）奖励
-  jailFine: 150, // 保释金（会随经济指数缩放）
+  jailFine: 200, // 保释金（会随通胀缩放）
   maxJailTurns: 4, // 兜底：连续关满 4 回合强制缴保释金出狱
-  jailDoublesNeeded: 2, // 【v5 新规则】连续掷出 2 次对子才能自动出狱
+  jailDoublesNeeded: 2, // 连续掷出 2 次对子才能自动出狱
   maxPlayers: 4, // 单房间玩家上限
   minPlayers: 2, // 最少几人可开局
   mortgageInterest: 0.12, // 赎回利息（12%）
   houseCostFactor: 0.7, // 每级升级费 = 地价 × 该系数
   mortgageFactor: 0.5, // 抵押可得现金 = 地价 × 该系数
-  maxHouses: 5, // 0~4 栋房子，5 = Encore 场馆
+  maxHouses: 5, // 0~4 栋房，5 = Encore 场馆
   // 租金倍数：[无房, 1房, 2房, 3房, 4房, Encore]
-  // 规则要求：基础租金 ≥ 售价的 50%，之后每升一级同步抬高档次
-  //   售价 100 → 50 / 95 / 150 / 220 / 300 / 400
-  //   售价 320 → 160 / 305 / 480 / 705 / 960 / 1280（按 5 取整）
+  // 基础租金 = 售价 × 0.5（满足"租金 ≥ 售价一半"），之后每级同步抬高
   rentFactors: [0.5, 0.95, 1.5, 2.2, 3.0, 4.0],
-  // 功能型地产的「使用费」= 售价 × 该系数（不可升级，等级固定）
-  specialRentFactor: 0.6,
-  // 功能地产「电台点播」的版税分红：落到该格时全场每人从银行领到的钱
-  radioDividend: 40,
-  /* ---------- 动态经济（v5 新增） ----------
-   * 场上所有人的现金总和 / 基准总量 = 经济指数，所有价格、租金、罚款、卡牌金额
-   * 都会乘以这个指数后按 5 取整，实现「惩罚力度随资金水平自适应」。
+
+  /* ---------- 【v7】通胀：按「轮次」递增，不再看玩家总资产 ----------
+   * 每走完一整圈（所有存活玩家都行动过一次）→ 通胀系数 +inflationStep。
+   * 所有租金、使用费、地价、升级费、保释金、卡牌金额都乘这个系数。
+   *   ×1.00 → ×1.06 → ×1.12 → …
    */
-  econMin: 0.85, // 指数下限（大家都很穷时不再加码）
-  econMax: 2.0, // 指数上限（防止滚雪球到无法翻身）
+  inflationStart: 1,
+  inflationStep: 0.06, // 每轮 +6%
+  inflationMax: 2.8, // 上限，避免后期租金失控
+
+  /* ---------- 【v7】6 类功能地产的费用系数（费用 = 售价 × 系数） ---------- */
+  dutyfreeFeeFactor: 0.5, // 免税港：通行费
+  studioFeeFactor: 0.5, // 录音室：通行费
+  venueFeeFactor: 0.9, // 演出场馆：演出分成（最贵）
+  portalFeeFactor: 0.35, // 随机传送站：传送费
+  hotelFeeFactor: 0.5, // 专属酒店：住宿费
+  lotteryFeeFactor: 0.45, // 抽奖套房：入场费
+  studioIncome: 90, // 录音室：主人每回合结算时领取（会随通胀缩放）
+  taxFreeCardsMax: 3, // 免税港给的「免单券」最多叠 3 张
+  missTurnCount: 1, // 专属酒店：跳过几个回合
+
   cardAnimMs: 2600, // 抽卡动画期间不切回合的时间（前端动画约 2.4s）
   // 自动回合流转：结算完成后等待多少毫秒自动交给下一位（0 = 立即）
   // 可用环境变量 AUTO_ADVANCE_MS 覆盖（例如自测时设 0 加速）
@@ -53,26 +62,26 @@ const RULES = {
     ? Number(process.env.AUTO_ADVANCE_MS)
     : 1500,
 };
-
 /* ============================================================
  * 【可修改区 2】专辑（地产分组）—— 同一组集齐才能盖房
  * ============================================================ */
 const GROUPS = {
-  speaknow: { label: 'Speak Now', color: '#8e5cd9' },
-  red: { label: 'Red', color: '#c0392b' },
+  /* 【v7】棋盘收敛为 28 格，保证每格够大、长曲目名能完整显示。
+     5 张专辑 × 2 首 = 10 块普通住宅，集齐同专辑两块即可盖房。 */
+  red: { label: 'Red', color: '#d3463a' },
   n1989: { label: '1989', color: '#4aa3df' },
-  debut: { label: 'Taylor Swift', color: '#6fc7a8' },
-  fearless: { label: 'Fearless', color: '#e0b53c' },
-  reputation: { label: 'reputation', color: '#33333d' },
+  reputation: { label: 'reputation', color: '#8b7bb8' },
   lover: { label: 'Lover', color: '#ff8fc7' },
-  folklore: { label: 'folklore', color: '#94a396' },
-  evermore: { label: 'evermore', color: '#b07d4b' },
-  midnights: { label: 'Midnights', color: '#3c4f8f' },
-  ttpd: { label: 'TTPD', color: '#d8cfc0' },
-  // 功能型地产统一用这一套配色（各自独立，凑不成「全套」）
-  special: { label: '功能地产', color: '#b07cff' },
-};
+  midnights: { label: 'Midnights', color: '#4a63c8' },
 
+  // 6 类功能地产各自一套配色（凑不成「全套」，所以不能盖房）
+  dutyfree: { label: '免税港', color: '#3fc7a8' },
+  studio: { label: '录音室', color: '#ffb347' },
+  venue: { label: '演出场馆', color: '#c05cff' },
+  portal: { label: '随机传送站', color: '#39d0ff' },
+  hotel: { label: '专属酒店', color: '#ff6b81' },
+  lottery: { label: '抽奖套房', color: '#ffd166' },
+};
 /* ============================================================
  * 【可修改区 3】棋盘 36 格（10×10 外圈，每边 9 格）
  * 顺序：从起点（右下角）出发，沿棋盘逆时针一圈
@@ -80,42 +89,39 @@ const GROUPS = {
  * 地产价格 price 直接改数字即可（租金、升级费、抵押额会自动按系数算）
  * ============================================================ */
 const BOARD_SPEC = [
+  /* 28 格 = 8×8 外圈（每边 7 格）：4 角 + 4 张卡 + 10 块普通住宅 + 10 块功能地产
+     （10 / 28 ≈ 1/3 是功能地产，符合"功能房产占棋盘 1/3"的配比） */
   /* 0 */{ type: 'go', name: 'Eras Tour 开场', short: '开场' },
-  /* 1 */{ type: 'property', group: 'speaknow', name: 'Enchanted', short: 'Ench.', price: 100 },
-  /* 2 */{ type: 'property', group: 'speaknow', name: 'Long Live', short: 'Long Live', price: 100 },
-  /* 3 */{ type: 'property', group: 'red', name: 'All Too Well', price: 120 },
-  /* 4 */{ type: 'special', kind: 'merch', name: '周边摊位 Merch Booth', short: '周边', icon: '🛍️', price: 140 },
-  /* 5 */{ type: 'property', group: 'red', name: 'I Knew You Were Trouble', short: 'Trouble', price: 120 },
-  /* 6 */{ type: 'property', group: 'n1989', name: 'Blank Space', short: 'Blank Sp.', price: 140 },
-  /* 7 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
+  /* 1 */{ type: 'property', group: 'red', name: 'All Too Well', price: 120 },
+  /* 2 */{ type: 'special', kind: 'dutyfree', name: '免税港', short: '免税港', icon: '🛃', price: 160 },
+  /* 3 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
+  /* 4 */{ type: 'property', group: 'red', name: 'I Knew You Were Trouble', short: 'Trouble', price: 120 },
+  /* 5 */{ type: 'special', kind: 'studio', name: '录音室', short: '录音室', icon: '🎙️', price: 150 },
+  /* 6 */{ type: 'property', group: 'n1989', name: 'Blank Space', price: 140 },
+  /* 7 */{ type: 'jail', name: '后台等候', short: '后台' },
+
   /* 8 */{ type: 'property', group: 'n1989', name: 'Style', price: 140 },
-  /* 9 */{ type: 'jail', name: '后台等候', short: '后台' },
-  /* 10 */{ type: 'property', group: 'debut', name: 'Tim McGraw', short: 'Tim McG.', price: 160 },
-  /* 11 */{ type: 'property', group: 'debut', name: 'Our Song', price: 160 },
-  /* 12 */{ type: 'special', kind: 'vip', name: 'VIP 通道', short: 'VIP', icon: '🎫', price: 180 },
-  /* 13 */{ type: 'property', group: 'fearless', name: 'Love Story', price: 180 },
-  /* 14 */{ type: 'property', group: 'fearless', name: 'You Belong With Me', short: 'You Belong', price: 180 },
-  /* 15 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
-  /* 16 */{ type: 'property', group: 'reputation', name: 'Look What You Made Me Do', short: 'LWYMMD', price: 200 },
-  /* 17 */{ type: 'property', group: 'reputation', name: 'Delicate', short: 'Delic.', price: 200 },
-  /* 18 */{ type: 'parking', name: 'Soundcheck 休息室', short: '休息室' },
-  /* 19 */{ type: 'property', group: 'lover', name: 'Cruel Summer', short: 'Cruel Sum.', price: 220 },
-  /* 20 */{ type: 'property', group: 'lover', name: 'Lover', price: 220 },
-  /* 21 */{ type: 'special', kind: 'festival', name: '音乐节主舞台', short: '音乐节', icon: '🎪', price: 240 },
-  /* 22 */{ type: 'property', group: 'folklore', name: 'cardigan', short: 'cardi.', price: 240 },
-  /* 23 */{ type: 'property', group: 'folklore', name: 'the 1', price: 240 },
-  /* 24 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
-  /* 25 */{ type: 'property', group: 'evermore', name: 'willow', price: 260 },
-  /* 26 */{ type: 'property', group: 'evermore', name: 'champagne problems', short: 'champ.', price: 260 },
-  /* 27 */{ type: 'gotojail', name: '被请下台', short: '下台' },
-  /* 28 */{ type: 'property', group: 'midnights', name: 'Lavender Haze', short: 'Lav. Haze', price: 300 },
-  /* 29 */{ type: 'property', group: 'midnights', name: 'Anti-Hero', price: 300 },
-  /* 30 */{ type: 'special', kind: 'radio', name: '电台点播 Radio Request', short: '电台', icon: '📻', price: 280 },
-  /* 31 */{ type: 'property', group: 'midnights', name: 'Karma', price: 300 },
-  /* 32 */{ type: 'property', group: 'ttpd', name: 'Fortnight', short: 'Fortn.', price: 320 },
-  /* 33 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
-  /* 34 */{ type: 'property', group: 'ttpd', name: 'So Long, London', short: 'So Long', price: 320 },
-  /* 35 */{ type: 'property', group: 'ttpd', name: 'The Alchemy', short: 'Alchemy', price: 320 },
+  /* 9 */{ type: 'special', kind: 'venue', name: '演出场馆', short: '场馆', icon: '🏟️', price: 200 },
+  /* 10 */{ type: 'property', group: 'reputation', name: 'Look What You Made Me Do', short: 'LWYMMD', price: 200 },
+  /* 11 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
+  /* 12 */{ type: 'special', kind: 'portal', name: '随机传送站', short: '传送站', icon: '🌀', price: 170 },
+  /* 13 */{ type: 'property', group: 'reputation', name: 'Delicate', price: 200 },
+  /* 14 */{ type: 'parking', name: 'Soundcheck 休息室', short: '休息室' },
+
+  /* 15 */{ type: 'property', group: 'lover', name: 'Cruel Summer', price: 220 },
+  /* 16 */{ type: 'special', kind: 'hotel', name: '专属酒店', short: '酒店', icon: '🏨', price: 190 },
+  /* 17 */{ type: 'property', group: 'lover', name: 'Lover', price: 220 },
+  /* 18 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
+  /* 19 */{ type: 'property', group: 'midnights', name: 'Lavender Haze', price: 260 },
+  /* 20 */{ type: 'special', kind: 'lottery', name: '抽奖套房', short: '抽奖屋', icon: '🎰', price: 210 },
+  /* 21 */{ type: 'gotojail', name: '被请下台', short: '下台' },
+
+  /* 22 */{ type: 'property', group: 'midnights', name: 'Anti-Hero', price: 260 },
+  /* 23 */{ type: 'special', kind: 'dutyfree', name: '免税港', short: '免税港', icon: '🛃', price: 160 },
+  /* 24 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
+  /* 25 */{ type: 'special', kind: 'studio', name: '录音室', short: '录音室', icon: '🎙️', price: 150 },
+  /* 26 */{ type: 'special', kind: 'venue', name: '演出场馆', short: '场馆', icon: '🏟️', price: 200 },
+  /* 27 */{ type: 'special', kind: 'portal', name: '随机传送站', short: '传送站', icon: '🌀', price: 170 },
 ];
 
 /* 【可修改区 3-b】功能型地产的特殊机制说明（价格在上面 BOARD_SPEC 里改）
@@ -124,12 +130,33 @@ const BOARD_SPEC = [
  *   festival 音乐节主舞台：付完租金后，付款方再抽一张 Era 事件卡
  *   radio    电台点播：付完租金后，全场每位玩家从银行领 $RULES.radioDividend 版税
  */
-const SPECIAL_INFO = {
-  merch: { tag: '收租双倍', desc: '周边摊位：你走到这里要付使用费，主人还会从银行拿到等额加码。' },
-  vip: { tag: '额外掷骰', desc: 'VIP 通道：付完使用费，你可以立刻再掷一次骰子。' },
-  festival: { tag: '触发事件', desc: '音乐节主舞台：付完使用费，还要抽一张 Era 事件卡。' },
-  radio: { tag: '全场分红', desc: '电台点播：付完使用费，全场每位玩家从银行领 $30 版税。' },
+const FUNCTIONAL_INFO = {
+  dutyfree: {
+    tag: '免单券',
+    desc: '免税港：走到这里要付通行费；持有者路过或停留本站时，获得 1 张「免单券」（最多 3 张），下次付租金 / 税费时自动全额免除。',
+  },
+  studio: {
+    tag: '版税',
+    desc: '录音室：走到这里要付通行费；持有者每次自己回合结束，都能从银行领到一笔固定版税（随通胀上涨）。',
+  },
+  venue: {
+    tag: '分成',
+    desc: '演出场馆：任何其他玩家停留，都要向持有者缴纳固定演出分成（全场最贵的过路费）。',
+  },
+  portal: {
+    tag: '传送',
+    desc: '随机传送站：付完传送费后，会被随机传送到棋盘任意一格，并立刻结算那格的效果。',
+  },
+  hotel: {
+    tag: '休息',
+    desc: '专属酒店：付完住宿费，下一回合直接休息——不用掷骰、不产生任何费用，之后自动恢复行动。',
+  },
+  lottery: {
+    tag: '抽卡',
+    desc: '抽奖套房：付完入场费，立刻自动抽一张好运卡或厄运卡（各 50%）。',
+  },
 };
+const SPECIAL_INFO = FUNCTIONAL_INFO; // 兼容旧引用
 
 /* ============================================================
  * 【可修改区 4】抽卡牌堆：好运卡 / 厄运卡
@@ -149,41 +176,21 @@ const SPECIAL_INFO = {
  *   extraRoll: { }       本回合额外再掷一次
  * ============================================================ */
 const LUCK_CARDS = [
-  { title: 'Sold Out', text: '体育场门票 3 分钟售罄，票房分成到账。', effect: { type: 'money', amount: 220 } },
-  { title: 'Album of the Year', text: '格莱美年度专辑，赞助商立刻追加赞助。', effect: { type: 'money', amount: 300 } },
-  { title: 'Royalty Season', text: '版税季结算，流媒体分成一起打进来。', effect: { type: 'money', amount: 180 } },
-  { title: 'Brand Deal', text: '接了一支香水代言，品牌方打款。', effect: { type: 'money', amount: 260 } },
-  { title: 'Surprise Song', text: '惊喜曲目现场加演，周边摊位一晚爆单。', effect: { type: 'money', amount: 150 } },
-  { title: 'Encore Call', text: '安可呼声不停，追加一场，净赚。', effect: { type: 'money', amount: 240 } },
+  { title: 'Sold Out', text: '体育场门票 3 分钟售罄，票房分成到账。', effect: { type: 'money', amount: 240 } },
+  { title: 'Album of the Year', text: '格莱美年度专辑，赞助商立刻追加一笔。', effect: { type: 'money', amount: 320 } },
   { title: 'Backstage Pass', text: '后台通行证——下次被请进后台时可以直接走出来。', effect: { type: 'jailCard' } },
-  { title: 'Front Row', text: '你被请到前排观演，顺便被带到下一个舞台。', effect: { type: 'moveBy', steps: 3, collectGo: true } },
-  { title: 'Opening Act', text: '暖场表演结束，回到 Eras Tour 开场并领取开演红包。', effect: { type: 'moveTo', tile: 0, collectGo: true } },
-  { title: 'Fan Project', text: '粉丝自发应援集资，每位对手都给你打赏。', effect: { type: 'collectAll', amount: 80 } },
-  { title: 'Studio Session', text: '录音室档期空出来了：你最便宜的一处地产免费升一级。', effect: { type: 'freeUpgrade' } },
+  { title: 'Fan Project', text: '粉丝自发应援集资，每位对手都给你打赏。', effect: { type: 'collectAll', amount: 90 } },
+  { title: 'Vault Track', text: 'Vault 曲目解封：你最便宜的一处地产免费升一级。', effect: { type: 'freeUpgrade' } },
   { title: 'Double Take', text: '状态正好，本回合再掷一次骰子。', effect: { type: 'extraRoll' } },
-  { title: "Taylor's Version", text: '重录版上线，旧母带重新变现。', effect: { type: 'money', amount: 200 } },
-  { title: 'Stadium Upgrade', text: '体育场追加升降台预算，主办方补你一笔。', effect: { type: 'money', amount: 130 } },
-  { title: 'Vault Track', text: 'Vault 曲目解封，预售破纪录。', effect: { type: 'money', amount: 320 } },
-  { title: 'Merch Drop', text: '限定周边 12 小时售罄，直接分成。', effect: { type: 'money', amount: 170 } },
 ];
 
 const UNLUCK_CARDS = [
-  { title: 'Fake Tickets', text: '黄牛票风波上了热搜，赔偿与公关一起付。', effect: { type: 'money', amount: -180 } },
-  { title: 'Stage Malfunction', text: '升降台卡住，紧急维修与延期赔付。', effect: { type: 'money', amount: -220 } },
-  { title: 'Paparazzi', text: '被狗仔拍到素颜出门，形象公关费。', effect: { type: 'money', amount: -140 } },
-  { title: 'Vocal Rest', text: '声带发炎，取消两场演出并退票。', effect: { type: 'money', amount: -260 } },
-  { title: 'Tax Audit', text: '税务审计找上门，补税加罚金。', effect: { type: 'money', amount: -240 } },
+  { title: 'Fake Tickets', text: '黄牛票风波上了热搜，赔偿与公关一起付。', effect: { type: 'money', amount: -200 } },
+  { title: 'Vocal Rest', text: '声带发炎，取消两场演出并退票。', effect: { type: 'money', amount: -280 } },
   { title: 'Security Escort', text: '和安保起争执，被请去「后台等候」冷静一下。', effect: { type: 'jail' } },
+  { title: 'Crowd Surge', text: '人群推挤造成混乱，你向每位对手赔付安抚金。', effect: { type: 'payAll', amount: 70 } },
   { title: 'Rain Delay', text: '暴雨导致设备进水，退回上一个舞台重新准备。', effect: { type: 'moveBy', steps: -3 } },
-  { title: 'Crowd Surge', text: '人群推挤造成混乱，你向每位对手赔付安抚金。', effect: { type: 'payAll', amount: 60 } },
-  { title: 'Streaming Pulled', text: '单曲被临时下架，一周流媒体收入清零。', effect: { type: 'money', amount: -150 } },
-  { title: 'Copyright Suit', text: '被指旋律相似，律师函与和解金一起到。', effect: { type: 'money', amount: -300 } },
-  { title: 'Typhoon', text: '台风取消整场，舞台搭建费用全损。', effect: { type: 'money', amount: -200 } },
-  { title: 'Light Rig Fall', text: '灯架掉落砸坏设备，赔付与停工损失。', effect: { type: 'money', amount: -170 } },
-  { title: 'Card Cloned', text: '巡演信用卡被盗刷，银行只赔一半。', effect: { type: 'money', amount: -190 } },
-  { title: 'Noise Complaint', text: '彩排扰民被投诉，罚单直接塞进后台。', effect: { type: 'money', amount: -160 } },
-  { title: 'Walking Back', text: '被临时叫回去补拍，倒退回上一处舞台。', effect: { type: 'moveBy', steps: -2 } },
-  { title: 'Budget Overrun', text: '巡演预算严重超支，团队工资要照发。', effect: { type: 'money', amount: -280 } },
+  { title: 'Copyright Suit', text: '被指旋律相似，律师函与和解金一起到。', effect: { type: 'money', amount: -320 } },
 ];
 
 /** 兼容旧名字：功能地产「音乐节主舞台」会随机抽一张（好运/厄运各一半） */
@@ -200,19 +207,30 @@ function buildBoard() {
     /* 功能型地产：可买、可抵押、可交易，但不能盖房，使用费固定为售价的 specialRentFactor */
     if (spec.type === 'special') {
       const price = spec.price;
-      const fee = Math.round((price * RULES.specialRentFactor) / 5) * 5;
+      // 每类功能地产的费用系数不同（演出分成最贵、传送费最便宜）
+      const factorOf = {
+        dutyfree: RULES.dutyfreeFeeFactor,
+        studio: RULES.studioFeeFactor,
+        venue: RULES.venueFeeFactor,
+        portal: RULES.portalFeeFactor,
+        hotel: RULES.hotelFeeFactor,
+        lottery: RULES.lotteryFeeFactor,
+      };
+      const fee = Math.round((price * (factorOf[spec.kind] || 0.5)) / 5) * 5;
+      const info = FUNCTIONAL_INFO[spec.kind] || {};
+      const palette = GROUPS[spec.kind] || {};
       return {
         id,
         ...spec,
-        group: 'special',
-        groupLabel: GROUPS.special.label,
-        color: GROUPS.special.color,
+        group: 'fn_' + spec.kind, // 功能地产各自独立，凑不成「全套」
+        groupLabel: palette.label || '功能地产',
+        color: palette.color || '#b07cff',
         rent: [fee, fee, fee, fee, fee, fee], // 等级固定，长度保持 6 兼容前端
         houseCost: 0,
         upgradeable: false,
         mortgageValue: Math.round((price * RULES.mortgageFactor) / 5) * 5,
-        tag: (SPECIAL_INFO[spec.kind] || {}).tag || '',
-        desc: (SPECIAL_INFO[spec.kind] || {}).desc || '',
+        tag: info.tag || '',
+        desc: info.desc || '',
       };
     }
     if (spec.type === 'luck' || spec.type === 'unluck') {
@@ -319,6 +337,7 @@ function createRoom(hostId, hostName, clientId) {
     players: [],
     started: false,
     turn: 0,
+    rounds: 0, // 已完成的整轮数（通胀按它算）
     phase: 'lobby', // lobby | awaitRoll | awaitBuy | awaitEnd | over
     dice: [1, 1],
     doubles: 0,
@@ -351,6 +370,8 @@ function addPlayer(room, id, name, clientId) {
     inJail: false,
     jailTurns: 0,
     jailCards: 0,
+    freePass: 0, // 【v7】免单券（免税港给的免付租金/税费券）
+    skipTurns: 0, // 【v7】专属酒店：还要跳过几个回合
     bankrupt: false,
     connected: true,
   };
@@ -446,13 +467,20 @@ function publicState(room) {
       jailDoubles: p.jailDoubles || 0,
       jailTurns: p.jailTurns || 0,
       bonusRolls: p.bonusRolls || 0,
+      freePass: p.freePass || 0,
+      skipTurns: p.skipTurns || 0,
       bankrupt: p.bankrupt,
       connected: p.connected,
       props: tilesOf(room, p.id),
     })),
     pendingBuy: room.pendingBuy,
     pendingUpgrade: room.pendingUpgrade,
-    economy: { index: econIndex(room), total: room.players.filter((p) => !p.bankrupt).reduce((a, p) => a + Math.max(0, p.money), 0) },
+    economy: {
+      index: econIndex(room), // 通胀系数（租金/地价等比缩放）
+      rounds: room.rounds || 0, // 已完成的整轮数
+      step: RULES.inflationStep,
+    },
+    inflation: econIndex(room),
     debt: room.debt,
     trade: room.trade,
     winnerId: room.winnerId,
@@ -472,21 +500,20 @@ function sendState(socket, room) {
   socket.emit('state', publicState(room));
 }
 
-/* ---------------------------- 动态经济 ----------------------------
- * 经济指数 = 场上存活玩家现金总和 / (人数 × 开局资金)，限制在 [econMin, econMax]。
- * 所有价格 / 租金 / 罚款 / 卡牌金额都会乘这个指数后按 5 取整 → 惩罚力度自适应。
+/* ---------------------------- 通胀（v7） ----------------------------
+ * 旧版按「玩家总资产」缩放，问题是：大家一有钱租金立刻暴涨，逆风的人更翻不了身。
+ * 新版完全按回合轮次走：每走完一整圈（所有存活玩家各行动一次）→ 系数 +inflationStep。
+ * 通胀对所有租金、使用费、地价、升级费、保释金、卡牌金额、录音室分红统一生效。
  * ------------------------------------------------------------------ */
 function econIndex(room) {
-  const alive = room.players.filter((p) => !p.bankrupt);
-  if (!alive.length) return 1;
-  const total = alive.reduce((sum, p) => sum + Math.max(0, p.money), 0);
-  const base = alive.length * RULES.startMoney;
-  const raw = total / base;
-  const idx = Math.min(RULES.econMax, Math.max(RULES.econMin, raw));
+  const base = RULES.inflationStart;
+  const step = RULES.inflationStep;
+  const rounds = room.rounds || 0;
+  const idx = Math.min(RULES.inflationMax, base + rounds * step);
   return Math.round(idx * 100) / 100;
 }
 
-/** 按当前经济指数缩放金额（5 取整，最低 $5） */
+/** 按当前通胀系数缩放金额（5 取整，最低 $5） */
 function scaled(room, value) {
   const idx = econIndex(room);
   return Math.max(5, Math.round((value * idx) / 5) * 5);
@@ -501,6 +528,12 @@ function scaled(room, value) {
  */
 function pay(room, player, amount, creditor) {
   if (amount <= 0) return true;
+  /* 【v7】免税港「免单券」：付给其他玩家或税费时自动整单免除，一次消耗一张 */
+  if ((player.freePass || 0) > 0) {
+    player.freePass -= 1;
+    pushLog(room, `🛃 ${player.name} 使用免单券，免付 $${amount}`);
+    return true;
+  }
   if (player.money >= amount) {
     player.money -= amount;
     if (creditor && creditor.id !== player.id) creditor.money += amount;
@@ -579,14 +612,56 @@ function advanceTurn(room) {
   room.debt = null;
   room.lastEvent = null;
   if (room.phase === 'over') return;
+
   const n = room.players.length;
-  for (let k = 1; k <= n; k += 1) {
-    const idx = (room.turn + k) % n;
-    if (!room.players[idx].bankrupt) {
-      room.turn = idx;
-      break;
+  const from = room.turn;
+
+  /* ① 本回合收尾结算：录音室版税（每座录音室一次） */
+  const ending = room.players[from];
+  if (ending && !ending.bankrupt) {
+    const studios = tilesOf(room, ending.id).filter(
+      (id) => BOARD[id].type === 'special' && BOARD[id].kind === 'studio' && !room.tiles[id].mortgaged
+    ).length;
+    if (studios > 0) {
+      const income = scaled(room, RULES.studioIncome) * studios;
+      ending.money += income;
+      pushLog(room, `🎙️ ${ending.name} 的 ${studios} 座录音室结算版税 +$${income}`);
     }
+    if (ending.freePass > RULES.taxFreeCardsMax) ending.freePass = RULES.taxFreeCardsMax;
   }
+
+  /* ② 找下一位：跳过破产的、跳过被酒店"留宿"的 */
+  let next = null;
+  let wrapped = false;
+  for (let k = 1; k <= n; k += 1) {
+    const idx = (from + k) % n;
+    if (idx <= from) wrapped = true; // 这一圈走完了
+    const p = room.players[idx];
+    if (!p || p.bankrupt) continue;
+    if ((p.skipTurns || 0) > 0) {
+      p.skipTurns -= 1;
+      pushLog(room, `🏨 ${p.name} 在专属酒店休息，本回合跳过（还剩 ${p.skipTurns} 次）`);
+      continue;
+    }
+    next = idx;
+    break;
+  }
+  if (next === null) {
+    // 全员都被跳过 / 只剩一人：回到自己继续（不会卡死）
+    next = room.players.findIndex((p) => !p.bankrupt);
+    if (next < 0) return;
+    room.turn = next;
+    room.phase = 'awaitRoll';
+    return;
+  }
+
+  /* ③ 完成一整圈 → 通胀上涨 */
+  if (wrapped) {
+    room.rounds = (room.rounds || 0) + 1;
+    pushLog(room, `📈 第 ${room.rounds} 轮结束，通胀系数升到 ×${econIndex(room).toFixed(2)}`);
+  }
+
+  room.turn = next;
   room.phase = 'awaitRoll';
 }
 
@@ -657,6 +732,7 @@ function moveBy(room, player, steps) {
     player.money += RULES.passGoBonus;
     pushLog(room, `${player.name} 经过 Eras Tour 开场，领到 $${RULES.passGoBonus}`);
   }
+  if (steps > 0) grantDutyfreeOnPath(room, player, from, target, true);
   player.pos = target;
   return target;
 }
@@ -668,6 +744,35 @@ function sendToJail(room, player) {
   player.jailDoubles = 0;
   pushLog(room, `${player.name} 被请进「后台等候」（监狱）`);
   endTurnAuto(room);
+}
+
+/** 随机传送站：随机挑一格（不弹回去、不落回原位） */
+function pickPortalTarget(room, from) {
+  for (let i = 0; i < 16; i += 1) {
+    const t = Math.floor(Math.random() * BOARD_SIZE);
+    if (t === from) continue;
+    const dest = BOARD[t];
+    if (dest.type === 'special' && dest.kind === 'portal') continue;
+    return t;
+  }
+  return (from + 5) % BOARD_SIZE;
+}
+
+/** 免税港「路过」也给券：检查这次移动途中经过的格子 */
+function grantDutyfreeOnPath(room, player, from, to, forwardOnly) {
+  if (!forwardOnly) return;
+  for (let step = 1; step <= (to - from + BOARD_SIZE) % BOARD_SIZE; step += 1) {
+    const id = (from + step) % BOARD_SIZE;
+    const st = room.tiles[id];
+    const tile = BOARD[id];
+    if (st && tile && tile.type === 'special' && tile.kind === 'dutyfree' && st.owner === player.id && !st.mortgaged) {
+      if ((player.freePass || 0) < RULES.taxFreeCardsMax) {
+        player.freePass += 1;
+        pushLog(room, `🛃 ${player.name} 路过自己的免税港，领到 1 张免单券（${player.freePass}/${RULES.taxFreeCardsMax}）`);
+      }
+      return;
+    }
+  }
 }
 
 function resolveTile(room, player) {
@@ -737,8 +842,9 @@ function resolveTile(room, player) {
     return;
   }
 
-  /* ---------- 功能型地产：固定使用费 + 各自的特殊机制 ---------- */
+  /* ---------- 功能型地产（v7）：6 类专属机制 ---------- */
   if (tile.type === 'special') {
+    const kind = tile.kind;
     if (!st.owner) {
       const askPrice = scaled(room, tile.price);
       room.pendingBuy = { playerId: player.id, tileId: tile.id, price: askPrice };
@@ -751,21 +857,36 @@ function resolveTile(room, player) {
       });
       return;
     }
+
+    /* ---- 自己的功能地产：免税港可以领券，其余只提示 ---- */
     if (st.owner === player.id) {
+      if (kind === 'dutyfree' && !st.mortgaged) {
+        const before = player.freePass || 0;
+        player.freePass = Math.min(RULES.taxFreeCardsMax, before + 1);
+        room.lastEvent.kind = 'special';
+        room.lastEvent.text = player.freePass > before
+          ? `回到自己的免税港，领到 1 张免单券（现有 ${player.freePass} 张）`
+          : `免单券已满 ${RULES.taxFreeCardsMax} 张，本次不再叠加`;
+        pushLog(room, `🛃 ${player.name} 回到免税港，免单券 ${player.freePass}/${RULES.taxFreeCardsMax}`);
+        return;
+      }
       room.lastEvent.kind = 'own';
-      room.lastEvent.text = `回到自己的「${tile.name}」，设备已在待机`;
+      room.lastEvent.text = `回到自己的「${tile.name}」` + (tile.tag ? `（${tile.tag}）` : '');
       return;
     }
+
     if (st.mortgaged) {
       room.lastEvent.kind = 'mortgaged';
-      room.lastEvent.text = `${tile.name} 正在抵押中，本次不收使用费`;
+      room.lastEvent.text = `${tile.name} 正在抵押中，本次不收费`;
       pushLog(room, `${tile.name} 已抵押，${player.name} 免费使用`);
       return;
     }
+
     const spOwner = playerOf(room, st.owner);
     if (!spOwner || spOwner.bankrupt) return;
     const fee = scaled(room, tile.rent[0] || 0);
-    pushLog(room, `${player.name} 使用 ${tile.name}，支付使用费 $${fee} 给 ${spOwner.name}`);
+    const feeLabel = kind === 'venue' ? '演出分成' : kind === 'hotel' ? '住宿费' : '使用费';
+    pushLog(room, `${player.name} 停在 ${tile.name}，支付${feeLabel} $${fee} 给 ${spOwner.name}`);
     Object.assign(room.lastEvent, {
       kind: 'rent',
       tier: 0,
@@ -776,30 +897,40 @@ function resolveTile(room, player) {
       toId: spOwner.id,
       toName: spOwner.name,
       toColor: spOwner.color,
-      text: `支付「${tile.name}」使用费 $${fee} 给 ${spOwner.name}`,
+      text: `支付「${tile.name}」${feeLabel} $${fee} 给 ${spOwner.name}`,
     });
     pay(room, player, fee, spOwner);
     if (room.debt) return; // 欠费先走债务流程，效果等付清再说
 
-    if (tile.kind === 'merch') {
-      // 周边摊位：主人额外从银行拿到等额加码（收双份）
-      spOwner.money += fee;
-      pushLog(room, `🛍️ 周边摊位大卖，${spOwner.name} 从银行额外获得 $${fee}`);
-    } else if (tile.kind === 'vip') {
-      // VIP 通道：付款方本回合可再掷一次
-      player.bonusRolls = (player.bonusRolls || 0) + 1;
-      pushLog(room, `🎫 ${player.name} 走 VIP 通道，本回合可以再掷一次骰子`);
-    } else if (tile.kind === 'radio') {
-      // 电台点播：全场分红
-      const div = scaled(room, RULES.radioDividend);
-      room.players.forEach((p) => {
-        if (!p.bankrupt) p.money += div;
-      });
-      pushLog(room, `📻 电台点播分成，全场每人领到 $${div}`);
-    } else if (tile.kind === 'festival') {
-      // 音乐节主舞台：现场人多，再抽一张 Era 事件卡
-      pushLog(room, `🎪 ${player.name} 在音乐节主舞台被人潮推着走，随机触发事件`);
-      drawEvent(room, player);
+    if (kind === 'dutyfree') {
+      // 免税港：通行费照付；顺带告诉付款方——这里不额外送东西，券是持有者专属
+      room.lastEvent.text += '（免税港的免单券只发给持有者）';
+    } else if (kind === 'studio') {
+      // 录音室：费用照付，持有者回合结束时另有版税（见 advanceTurn）
+      room.lastEvent.text += '（持有者每回合还能领版税）';
+    } else if (kind === 'venue') {
+      // 演出场馆：固定演出分成，已在 fee 里体现
+      pushLog(room, `🏟️ ${spOwner.name} 的演出场馆分成到账 $${fee}`);
+    } else if (kind === 'portal') {
+      // 随机传送站：付完费随机跳到任意一格，并立刻结算那一格
+      const target = pickPortalTarget(room, player.pos);
+      moveTo(room, player, target, false);
+      const dest = BOARD[target];
+      pushLog(room, `🌀 ${player.name} 被传送到《${dest.name}》`);
+      room.lastEvent.text += ` → 传送到《${dest.name}》`;
+      const prevGuard = room._portalGuard;
+      room._portalGuard = true;
+      resolveTile(room, player);
+      room._portalGuard = prevGuard;
+    } else if (kind === 'hotel') {
+      // 专属酒店：付完住宿费，下一回合休息
+      player.skipTurns = (player.skipTurns || 0) + RULES.missTurnCount;
+      pushLog(room, `🏨 ${player.name} 入住专属酒店，下 ${RULES.missTurnCount} 个回合休息`);
+      room.lastEvent.text += `，下回合休息（跳过掷骰）`;
+    } else if (kind === 'lottery') {
+      // 抽奖套房：自动抽一张好运/厄运卡
+      pushLog(room, `🎰 ${player.name} 在抽奖套房自动抽卡`);
+      drawCard(room, player, null);
     }
     return;
   }
@@ -1590,10 +1721,13 @@ function startGame(room) {
     p.jailDoubles = 0;
     p.jailCards = 0;
     p.bonusRolls = 0;
+    p.freePass = 0;
+    p.skipTurns = 0;
     p.bankrupt = false;
   });
   room.tiles = BOARD.map((t) => (isOwnable(t) ? { owner: null, houses: 0, mortgaged: false } : null));
   room.turn = 0;
+  room.rounds = 0; // 通胀重置
   room.phase = 'awaitRoll';
   room.dice = [1, 1];
   room.doubles = 0;
