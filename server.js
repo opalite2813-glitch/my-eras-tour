@@ -22,41 +22,39 @@ const PORT = process.env.PORT || 3000;
 const RULES = {
   startMoney: 1800, // 开局资金
   passGoBonus: 250, // 经过起点（Eras Tour 开场）奖励
-  jailFine: 200, // 保释金（会随通胀缩放）
-  maxJailTurns: 4, // 兜底：连续关满 4 回合强制缴保释金出狱
-  jailDoublesNeeded: 2, // 连续掷出 2 次对子才能自动出狱
   maxPlayers: 4, // 单房间玩家上限
   minPlayers: 2, // 最少几人可开局
   mortgageInterest: 0.12, // 赎回利息（12%）
   houseCostFactor: 0.7, // 每级升级费 = 地价 × 该系数
   mortgageFactor: 0.5, // 抵押可得现金 = 地价 × 该系数
-  maxHouses: 3, // 【v9】满级 3 级：0=已购未升级(音符) / 1=磁带 / 2=CD / 3=黑胶唱片
-  // 租金倍数：[无房, 1级, 2级, 3级]
-  // 基础租金 = 售价 × 0.5（满足"租金 ≥ 售价一半"），之后每级同步抬高
+  maxHouses: 3, // 满级 3 级：0=已购未升级(音符) / 1=磁带 / 2=CD / 3=黑胶唱片
+
+  /* 基础租金 = 地价 × 0.5（至少半价），之后每级按倍数上涨 */
   rentFactors: [0.5, 0.95, 1.5, 2.2],
 
-  /* ---------- 【v7】通胀：按「轮次」递增，不再看玩家总资产 ----------
-   * 每走完一整圈（所有存活玩家都行动过一次）→ 通胀系数 +inflationStep。
-   * 所有租金、使用费、地价、升级费、保释金、卡牌金额都乘这个系数。
-   *   ×1.00 → ×1.06 → ×1.12 → …
-   */
+  /* 通胀：只按整轮递增，速度很慢 */
   inflationStart: 1,
-  inflationStep: 0.02, // 【v9】每完成一整轮只 +2%（v7 是 +6%，涨太快）
-  inflationMax: 2.4, // 上限，避免后期租金失控
+  inflationStep: 0.02,
+  inflationMax: 2.4,
 
-  /* ---------- 【v7】6 类功能地产的费用系数（费用 = 售价 × 系数） ---------- */
-  dutyfreeFeeFactor: 0.5, // 免税港：通行费
-  studioFeeFactor: 0.5, // 录音室：通行费
-  venueFeeFactor: 0.9, // 演出场馆：演出分成（最贵）
-  portalFeeFactor: 0.35, // 随机传送站：传送费
-  hotelFeeFactor: 0.5, // 专属酒店：住宿费
-  lotteryFeeFactor: 0.45, // 抽奖套房：入场费
-  studioIncome: 90, // 录音室：主人每回合结算时领取（会随通胀缩放）
-  taxFreeCardsMax: 3, // 免税港给的「免单券」最多叠 3 张
-  missTurnCount: 1, // 专属酒店：跳过几个回合
+  /* 【v10】下台 = 停止一回合（跳过下一次行动） */
+  jailSkipTurns: 1,
+
+  /* 【v10】保护结界：最多叠 2 次免单 */
+  shieldMax: 2,
+
+  /* 【v10】房产交易站 / 周边商店 */
+  stationBuyPrice: 350, // 买一块闲置地产
+  stationSnatchPrice: 500, // 抢一块他人地产（等级清零）
+  shopStepPrice: 260, // 控步道具
+  shopDemoPrice: 300, // 拆迁道具
+  shopRobPrice: 380, // 掠夺道具
+  robCash: 300, // 掠夺：直接抢到的现金
+  stepMin: 1,
+  stepMax: 12,
 
   cardAnimMs: 2600, // 抽卡动画期间不切回合的时间（前端动画约 2.4s）
-  // 自动回合流转：结算完成后等待多少毫秒自动交给下一位（0 = 立即）
+  // 自动回合流转的延时（毫秒）：让前端把落格横幅播完再交给下一位
   // 可用环境变量 AUTO_ADVANCE_MS 覆盖（例如自测时设 0 加速）
   autoAdvanceMs: Number.isFinite(Number(process.env.AUTO_ADVANCE_MS))
     ? Number(process.env.AUTO_ADVANCE_MS)
@@ -69,23 +67,23 @@ const LEVEL_LABEL = ['音符', '磁带', 'CD', '黑胶唱片'];
  * 【可修改区 2】专辑（地产分组）
  * ============================================================ */
 const GROUPS = {
-  /* 【v7】棋盘收敛为 28 格，保证每格够大、长曲目名能完整显示。
-     5 张专辑 × 2 首 = 10 块普通住宅，集齐同专辑两块即可盖房。 */
-  /* 【v9】统一改成「偏暖、偏明亮」的纯色（地块整块铺满，不用渐变） */
-  red: { label: 'Red', color: '#e4572e' },
-  n1989: { label: '1989', color: '#f4a259' },
-  reputation: { label: 'reputation', color: '#b34a6b' },
+  /* 【v10】6 张专辑 × 3 首歌 = 18 块住宅；整块纯色填充、相邻色明显不同 */
+  fearless: { label: 'Fearless', color: '#ffbe0b' },
+  red: { label: 'Red', color: '#e63946' },
+  n1989: { label: '1989', color: '#fb8500' },
+  reputation: { label: 'reputation', color: '#b5179e' },
   lover: { label: 'Lover', color: '#ff8fa3' },
-  midnights: { label: 'Midnights', color: '#c9a227' },
+  midnights: { label: 'Midnights', color: '#7f5539' },
 
-  // 6 类功能地产各自一套配色（凑不成「全套」，所以不能盖房）
-  dutyfree: { label: '免税港', color: '#14b8a6' },
-  studio: { label: '录音室', color: '#fb8500' },
-  venue: { label: '演出场馆', color: '#e0437c' },
-  portal: { label: '随机传送站', color: '#38bdf8' },
-  hotel: { label: '专属酒店', color: '#ef476f' },
-  lottery: { label: '抽奖套房', color: '#ffd166' },
+  /* 【v10】6 类功能地块：不可购买、踩到直接触发 */
+  portal: { label: '随机传送站', color: '#00b4d8' },
+  carddraw: { label: '灵感抽取点', color: '#9b5de5' },
+  rest: { label: '休息驿站', color: '#90be6d' },
+  shield: { label: '保护结界', color: '#06d6a0' },
+  station: { label: '房产交易站', color: '#d4a373' },
+  shop: { label: '周边商店', color: '#ef476f' },
 };
+
 /* ============================================================
  * 【可修改区 3】棋盘 36 格（10×10 外圈，每边 9 格）
  * 顺序：从起点（右下角）出发，沿棋盘逆时针一圈
@@ -93,39 +91,45 @@ const GROUPS = {
  * 地产价格 price 直接改数字即可（租金、升级费、抵押额会自动按系数算）
  * ============================================================ */
 const BOARD_SPEC = [
-  /* 28 格 = 8×8 外圈（每边 7 格）：4 角 + 4 张卡 + 10 块普通住宅 + 10 块功能地产
-     （10 / 28 ≈ 1/3 是功能地产，符合"功能房产占棋盘 1/3"的配比） */
+  /* 【v10】32 格 = 9×9 外圈（4 角 + 每边 7 格）
+     · 上下两条边的中间 3 格向棋盘中心内凹一格，靠内凹让出空间多塞进 4 块地产
+     · 18 块普通住宅（6 张专辑 × 3 首）+ 4 张抽卡格 + 6 类功能地块 + 4 个角
+     · 功能地块 v10 起不可购买，踩到直接触发效果 */
   /* 0 */{ type: 'go', name: 'Eras Tour 开场', short: '开场' },
-  /* 1 */{ type: 'property', group: 'red', name: 'All Too Well', price: 120 },
-  /* 2 */{ type: 'special', kind: 'dutyfree', name: '免税港', short: '免税港', icon: '🛃', price: 160 },
-  /* 3 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
-  /* 4 */{ type: 'property', group: 'red', name: 'I Knew You Were Trouble', short: 'Trouble', price: 120 },
-  /* 5 */{ type: 'special', kind: 'studio', name: '录音室', short: '录音室', icon: '🎙️', price: 150 },
-  /* 6 */{ type: 'property', group: 'n1989', name: 'Blank Space', price: 140 },
-  /* 7 */{ type: 'jail', name: '后台等候', short: '后台' },
+  /* 1 */{ type: 'property', group: 'red', name: 'I Knew You Were Trouble', short: 'Trouble', price: 130 },
+  /* 2 */{ type: 'property', group: 'red', name: 'All Too Well', short: 'All Too Well', price: 130 },
+  /* 3 */{ type: 'special', kind: 'portal', name: '随机传送站', short: '传送站', icon: '🌀' },
+  /* 4 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
+  /* 5 */{ type: 'property', group: 'red', name: 'We Are Never Ever Getting Back Together', short: 'Never Ever', price: 140 },
+  /* 6 */{ type: 'property', group: 'n1989', name: 'Blank Space', short: 'Blank Space', price: 150 },
+  /* 7 */{ type: 'property', group: 'n1989', name: 'Style', short: 'Style', price: 150 },
+  /* 8 */{ type: 'jail', name: '后台等候', short: '后台' },
 
-  /* 8 */{ type: 'property', group: 'n1989', name: 'Style', price: 140 },
-  /* 9 */{ type: 'special', kind: 'venue', name: '演出场馆', short: '场馆', icon: '🏟️', price: 200 },
-  /* 10 */{ type: 'property', group: 'reputation', name: 'Look What You Made Me Do', short: 'LWYMMD', price: 200 },
+  /* 9 */{ type: 'property', group: 'n1989', name: 'Shake It Off', short: 'Shake It Off', price: 160 },
+  /* 10 */{ type: 'special', kind: 'shield', name: '保护结界', short: '结界', icon: '🛡️' },
   /* 11 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
-  /* 12 */{ type: 'special', kind: 'portal', name: '随机传送站', short: '传送站', icon: '🌀', price: 170 },
-  /* 13 */{ type: 'property', group: 'reputation', name: 'Delicate', price: 200 },
-  /* 14 */{ type: 'parking', name: 'Soundcheck 休息室', short: '休息室' },
+  /* 12 */{ type: 'property', group: 'reputation', name: 'Look What You Made Me Do', short: 'LWYMMD', price: 180 },
+  /* 13 */{ type: 'property', group: 'reputation', name: 'Delicate', short: 'Delicate', price: 180 },
+  /* 14 */{ type: 'special', kind: 'shop', name: '周边商店', short: '商店', icon: '🛍️' },
+  /* 15 */{ type: 'property', group: 'reputation', name: 'Getaway Car', short: 'Getaway Car', price: 190 },
+  /* 16 */{ type: 'parking', name: 'Soundcheck 休息室', short: '休息室' },
 
-  /* 15 */{ type: 'property', group: 'lover', name: 'Cruel Summer', price: 220 },
-  /* 16 */{ type: 'special', kind: 'hotel', name: '专属酒店', short: '酒店', icon: '🏨', price: 190 },
-  /* 17 */{ type: 'property', group: 'lover', name: 'Lover', price: 220 },
-  /* 18 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
-  /* 19 */{ type: 'property', group: 'midnights', name: 'Lavender Haze', price: 260 },
-  /* 20 */{ type: 'special', kind: 'lottery', name: '抽奖套房', short: '抽奖屋', icon: '🎰', price: 210 },
-  /* 21 */{ type: 'gotojail', name: '被请下台', short: '下台' },
+  /* 17 */{ type: 'property', group: 'lover', name: 'Cruel Summer', short: 'Cruel Summer', price: 210 },
+  /* 18 */{ type: 'property', group: 'lover', name: 'Lover', short: 'Lover', price: 210 },
+  /* 19 */{ type: 'special', kind: 'station', name: '房产交易站', short: '交易站', icon: '🏛️' },
+  /* 20 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
+  /* 21 */{ type: 'property', group: 'lover', name: 'The Archer', short: 'The Archer', price: 220 },
+  /* 22 */{ type: 'special', kind: 'rest', name: '休息驿站', short: '休息站', icon: '🪑' },
+  /* 23 */{ type: 'property', group: 'midnights', name: 'Anti-Hero', short: 'Anti-Hero', price: 240 },
+  /* 24 */{ type: 'gotojail', name: '被请下台', short: '下台' },
 
-  /* 22 */{ type: 'property', group: 'midnights', name: 'Anti-Hero', price: 260 },
-  /* 23 */{ type: 'special', kind: 'dutyfree', name: '免税港', short: '免税港', icon: '🛃', price: 160 },
-  /* 24 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
-  /* 25 */{ type: 'special', kind: 'studio', name: '录音室', short: '录音室', icon: '🎙️', price: 150 },
-  /* 26 */{ type: 'special', kind: 'venue', name: '演出场馆', short: '场馆', icon: '🏟️', price: 200 },
-  /* 27 */{ type: 'special', kind: 'portal', name: '随机传送站', short: '传送站', icon: '🌀', price: 170 },
+  /* 25 */{ type: 'property', group: 'midnights', name: 'Lavender Haze', short: 'Lavender Haze', price: 240 },
+  /* 26 */{ type: 'property', group: 'midnights', name: 'Karma', short: 'Karma', price: 250 },
+  /* 27 */{ type: 'special', kind: 'carddraw', name: '灵感抽取点', short: '抽卡点', icon: '🎴' },
+  /* 28 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
+  /* 29 */{ type: 'property', group: 'fearless', name: 'Love Story', short: 'Love Story', price: 100 },
+  /* 30 */{ type: 'property', group: 'fearless', name: 'You Belong With Me', short: 'YBWM', price: 100 },
+  /* 31 */{ type: 'property', group: 'fearless', name: 'Fifteen', short: 'Fifteen', price: 110 },
 ];
 
 /* 【可修改区 3-b】功能型地产的特殊机制说明（价格在上面 BOARD_SPEC 里改）
@@ -135,29 +139,35 @@ const BOARD_SPEC = [
  *   radio    电台点播：付完租金后，全场每位玩家从银行领 $RULES.radioDividend 版税
  */
 const FUNCTIONAL_INFO = {
-  dutyfree: {
-    tag: '免单券',
-    desc: '免税港：走到这里要付通行费；持有者路过或停留本站时，获得 1 张「免单券」（最多 3 张），下次付租金 / 税费时自动全额免除。',
-  },
-  studio: {
-    tag: '版税',
-    desc: '录音室：走到这里要付通行费；持有者每次自己回合结束，都能从银行领到一笔固定版税（随通胀上涨）。',
-  },
-  venue: {
-    tag: '分成',
-    desc: '演出场馆：任何其他玩家停留，都要向持有者缴纳固定演出分成（全场最贵的过路费）。',
-  },
   portal: {
-    tag: '传送',
-    desc: '随机传送站：付完传送费后，会被随机传送到棋盘任意一格，并立刻结算那格的效果。',
+    tag: '随机传送',
+    icon: '🌀',
+    desc: '随机传送站：免费把棋子随机传送到棋盘任意一格，并立刻结算那一格的效果。',
   },
-  hotel: {
-    tag: '休息',
-    desc: '专属酒店：付完住宿费，下一回合直接休息——不用掷骰、不产生任何费用，之后自动恢复行动。',
+  carddraw: {
+    tag: '强制抽卡',
+    icon: '🎴',
+    desc: '灵感抽取点：强制抽一张卡（好运 / 厄运各 50%），并立刻生效。',
   },
-  lottery: {
-    tag: '抽卡',
-    desc: '抽奖套房：付完入场费，立刻自动抽一张好运卡或厄运卡（各 50%）。',
+  rest: {
+    tag: '休息一回合',
+    icon: '🪑',
+    desc: '休息驿站：本回合就此结束，下一回合直接跳过掷骰，什么都不用做。',
+  },
+  shield: {
+    tag: '免单护盾',
+    icon: '🛡️',
+    desc: `保护结界：获得 1 次免单护盾（最多 ${2} 次），下次被收租金 / 罚款时直接清零。`,
+  },
+  station: {
+    tag: '买卖地产',
+    icon: '🏛️',
+    desc: '房产交易站：付 $350 可以买下任意一块闲置地产；付 $500 可以强行抢走他人一块地产（等级清零）。',
+  },
+  shop: {
+    tag: '三件道具',
+    icon: '🛍️',
+    desc: '周边商店：控步道具（指定任意玩家下一步步数）/ 拆迁道具（走到他人房产时降级并免租）/ 掠夺道具（与对手同格时抢 $300 或一处房产）。',
   },
 };
 const SPECIAL_INFO = FUNCTIONAL_INFO; // 兼容旧引用
@@ -210,30 +220,21 @@ function buildBoard() {
   return BOARD_SPEC.map((spec, id) => {
     /* 功能型地产：可买、可抵押、可交易，但不能盖房，使用费固定为售价的 specialRentFactor */
     if (spec.type === 'special') {
-      const price = spec.price;
-      // 每类功能地产的费用系数不同（演出分成最贵、传送费最便宜）
-      const factorOf = {
-        dutyfree: RULES.dutyfreeFeeFactor,
-        studio: RULES.studioFeeFactor,
-        venue: RULES.venueFeeFactor,
-        portal: RULES.portalFeeFactor,
-        hotel: RULES.hotelFeeFactor,
-        lottery: RULES.lotteryFeeFactor,
-      };
-      const fee = Math.round((price * (factorOf[spec.kind] || 0.5)) / 5) * 5;
+      /* 【v10】功能地块：不可购买、不可抵押、不可升级，踩到直接触发效果 */
       const info = FUNCTIONAL_INFO[spec.kind] || {};
       const palette = GROUPS[spec.kind] || {};
       return {
         id,
         ...spec,
-        group: 'fn_' + spec.kind, // 功能地产各自独立，凑不成「全套」
-        groupLabel: palette.label || '功能地产',
+        group: 'fn_' + spec.kind,
+        groupLabel: palette.label || '功能地块',
         color: palette.color || '#b07cff',
-        rent: [fee, fee, fee, fee, fee, fee], // 等级固定，长度保持 6 兼容前端
+        rent: null,
         houseCost: 0,
         upgradeable: false,
-        mortgageValue: Math.round((price * RULES.mortgageFactor) / 5) * 5,
+        ownable: false,
         tag: info.tag || '',
+        icon: spec.icon || info.icon || '✨',
         desc: info.desc || '',
       };
     }
@@ -242,7 +243,12 @@ function buildBoard() {
       return { id, ...spec, deck: spec.type, type: 'event', color: spec.type === 'luck' ? '#ffd166' : '#b07cff' };
     }
     if (spec.type !== 'property') {
-      return { id, ...spec };
+      /* 角 / 抽卡格也统一铺一块纯色（整块填充，不用渐变） */
+      const cornerColor = {
+        go: '#ffd166', jail: '#a37b5c', parking: '#f2cc8f', gotojail: '#e76f51',
+        luck: '#ffd166', unluck: '#9b5de5',
+      };
+      return { id, ...spec, color: spec.color || cornerColor[spec.type] || '#8a7bb8' };
     }
     const price = spec.price;
     const rent = RULES.rentFactors.map((f) => Math.round((price * f) / 5) * 5);
@@ -272,7 +278,7 @@ const GROUP_TILES = BOARD.reduce((acc, t) => {
 }, {});
 
 /** 是否可被玩家持有：普通地产 + 功能型地产（功能地产不可升级） */
-const isOwnable = (t) => !!t && (t.type === 'property' || t.type === 'special');
+const isOwnable = (t) => !!t && t.type === 'property'; /* 【v10】功能地块不再可购买 */
 
 const PLAYER_COLORS = ['#ff5d8f', '#4cc9f0', '#ffd166', '#8ef6b6'];
 const TOKEN_LABELS = ['1', '2', '3', '4'];
@@ -348,6 +354,10 @@ function createRoom(hostId, hostName, clientId) {
     tiles: BOARD.map((t) => (isOwnable(t) ? { owner: null, houses: 0, mortgaged: false } : null)),
     log: [],
     pendingBuy: null, // { playerId, tileId }
+    pendingStation: null, // 【v10】房产交易站：{ playerId, tileId }
+    pendingShop: null, // 【v10】周边商店：{ playerId, tileId }
+    pendingDemo: null, // 【v10】拆迁道具询问
+    pendingRob: null, // 【v10】掠夺道具询问
     debt: null, // { playerId, amount, creditorId }
     trade: null, // { fromId, toId, offerMoney, offerProps, requestMoney, requestProps }
     winnerId: null,
@@ -374,8 +384,10 @@ function addPlayer(room, id, name, clientId) {
     inJail: false,
     jailTurns: 0,
     jailCards: 0,
-    freePass: 0, // 【v7】免单券（免税港给的免付租金/税费券）
-    skipTurns: 0, // 【v7】专属酒店：还要跳过几个回合
+    shield: 0, // 【v10】保护结界：免付租金/罚款的层数
+    items: { step: 0, demo: 0, rob: 0 }, // 【v10】周边商店道具
+    forceSteps: 0, // 【v10】被控步道具指定的下一步步数
+    skipTurns: 0, // 【v10】休息驿站 / 下台：还要跳过几个回合
     bankrupt: false,
     connected: true,
   };
@@ -474,7 +486,9 @@ function publicState(room) {
       jailDoubles: p.jailDoubles || 0,
       jailTurns: p.jailTurns || 0,
       bonusRolls: p.bonusRolls || 0,
-      freePass: p.freePass || 0,
+      shield: p.shield || 0,
+      items: p.items || { step: 0, demo: 0, rob: 0 },
+      forceSteps: p.forceSteps || 0,
       skipTurns: p.skipTurns || 0,
       bankrupt: p.bankrupt,
       connected: p.connected,
@@ -482,6 +496,10 @@ function publicState(room) {
     })),
     pendingBuy: room.pendingBuy,
     pendingUpgrade: room.pendingUpgrade,
+    pendingStation: room.pendingStation || null,
+    pendingShop: room.pendingShop || null,
+    pendingDemo: room.pendingDemo || null,
+    pendingRob: room.pendingRob || null,
     economy: {
       index: econIndex(room), // 通胀系数（租金/地价等比缩放）
       rounds: room.rounds || 0, // 已完成的整轮数
@@ -536,10 +554,10 @@ function scaled(room, value) {
  */
 function pay(room, player, amount, creditor) {
   if (amount <= 0) return true;
-  /* 【v7】免税港「免单券」：付给其他玩家或税费时自动整单免除，一次消耗一张 */
-  if ((player.freePass || 0) > 0) {
-    player.freePass -= 1;
-    pushLog(room, `🛃 ${player.name} 使用免单券，免付 $${amount}`);
+  /* 【v10】保护结界：付租金 / 罚款时自动整单免除，一次消耗一层护盾 */
+  if ((player.shield || 0) > 0) {
+    player.shield -= 1;
+    pushLog(room, `🛡️ ${player.name} 的保护结界生效，免付 $${amount}`);
     return true;
   }
   if (player.money >= amount) {
@@ -617,6 +635,10 @@ function advanceTurn(room) {
   room.doubles = 0;
   room.pendingBuy = null;
   room.pendingUpgrade = null;
+  room.pendingStation = null;
+  room.pendingShop = null;
+  room.pendingDemo = null;
+  room.pendingRob = null;
   room.debt = null;
   room.lastEvent = null;
   if (room.phase === 'over') return;
@@ -624,21 +646,7 @@ function advanceTurn(room) {
   const n = room.players.length;
   const from = room.turn;
 
-  /* ① 本回合收尾结算：录音室版税（每座录音室一次） */
-  const ending = room.players[from];
-  if (ending && !ending.bankrupt) {
-    const studios = tilesOf(room, ending.id).filter(
-      (id) => BOARD[id].type === 'special' && BOARD[id].kind === 'studio' && !room.tiles[id].mortgaged
-    ).length;
-    if (studios > 0) {
-      const income = scaled(room, RULES.studioIncome) * studios;
-      ending.money += income;
-      pushLog(room, `🎙️ ${ending.name} 的 ${studios} 座录音室结算版税 +$${income}`);
-    }
-    if (ending.freePass > RULES.taxFreeCardsMax) ending.freePass = RULES.taxFreeCardsMax;
-  }
-
-  /* ② 找下一位：跳过破产的、跳过被酒店"留宿"的 */
+  /* ① 找下一位：跳过破产的、跳过「休息 / 下台」的 */
   let next = null;
   let wrapped = false;
   for (let k = 1; k <= n; k += 1) {
@@ -648,7 +656,14 @@ function advanceTurn(room) {
     if (!p || p.bankrupt) continue;
     if ((p.skipTurns || 0) > 0) {
       p.skipTurns -= 1;
-      pushLog(room, `🏨 ${p.name} 在专属酒店休息，本回合跳过（还剩 ${p.skipTurns} 次）`);
+      if (p.inJail) {
+        p.inJail = false;
+        p.jailTurns = 0;
+        p.jailDoubles = 0;
+        pushLog(room, `🚪 ${p.name} 在后台待了一回合，重新上台`);
+      } else {
+        pushLog(room, `🪑 ${p.name} 在休息驿站歇了一场，本回合跳过${p.skipTurns ? `（还剩 ${p.skipTurns} 次）` : ''}`);
+      }
       continue;
     }
     next = idx;
@@ -663,7 +678,7 @@ function advanceTurn(room) {
     return;
   }
 
-  /* ③ 完成一整圈 → 通胀上涨 */
+  /* ② 完成一整圈 → 通胀上涨 */
   if (wrapped) {
     room.rounds = (room.rounds || 0) + 1;
     pushLog(room, `📈 第 ${room.rounds} 轮结束，通胀系数升到 ×${econIndex(room).toFixed(2)}`);
@@ -693,6 +708,10 @@ function canAutoAdvance(room) {
     !room.debt &&
     !room.pendingBuy &&
     !room.pendingUpgrade &&
+    !room.pendingStation &&
+    !room.pendingShop &&
+    !room.pendingDemo &&
+    !room.pendingRob &&
     !room.trade
   );
 }
@@ -740,17 +759,18 @@ function moveBy(room, player, steps) {
     player.money += RULES.passGoBonus;
     pushLog(room, `${player.name} 经过 Eras Tour 开场，领到 $${RULES.passGoBonus}`);
   }
-  if (steps > 0) grantDutyfreeOnPath(room, player, from, target, true);
   player.pos = target;
   return target;
 }
 
 function sendToJail(room, player) {
+  /* 【v10】下台 = 停止一回合：进后台，下一次轮到自己时直接跳过 */
   player.pos = JAIL_ID;
   player.inJail = true;
   player.jailTurns = 0;
   player.jailDoubles = 0;
-  pushLog(room, `${player.name} 被请进「后台等候」（监狱）`);
+  player.skipTurns = Math.max(player.skipTurns || 0, RULES.jailSkipTurns);
+  pushLog(room, `👮 ${player.name} 被请下台，暂停一回合`);
   endTurnAuto(room);
 }
 
@@ -766,30 +786,14 @@ function pickPortalTarget(room, from) {
   return (from + 5) % BOARD_SIZE;
 }
 
-/** 免税港「路过」也给券：检查这次移动途中经过的格子 */
-function grantDutyfreeOnPath(room, player, from, to, forwardOnly) {
-  if (!forwardOnly) return;
-  for (let step = 1; step <= (to - from + BOARD_SIZE) % BOARD_SIZE; step += 1) {
-    const id = (from + step) % BOARD_SIZE;
-    const st = room.tiles[id];
-    const tile = BOARD[id];
-    if (st && tile && tile.type === 'special' && tile.kind === 'dutyfree' && st.owner === player.id && !st.mortgaged) {
-      if ((player.freePass || 0) < RULES.taxFreeCardsMax) {
-        player.freePass += 1;
-        pushLog(room, `🛃 ${player.name} 路过自己的免税港，领到 1 张免单券（${player.freePass}/${RULES.taxFreeCardsMax}）`);
-      }
-      return;
-    }
-  }
-}
-
 function resolveTile(room, player) {
   const tile = BOARD[player.pos];
-  const st = room.tiles[player.pos];
   // lastEvent 会广播给所有人，前端靠 at 去重后弹提示（租金、买地、事件卡…）
   room.lastEvent = { tileId: tile.id, at: Date.now(), text: '' };
 
   if (tile.type === 'property') {
+    const st = room.tiles[tile.id];
+    if (!st) return;
     if (!st.owner) {
       const askPrice = scaled(room, tile.price);
       room.pendingBuy = { playerId: player.id, tileId: tile.id, price: askPrice };
@@ -803,7 +807,7 @@ function resolveTile(room, player) {
       return;
     }
     if (st.owner === player.id) {
-      // 【v5】落到自己地产：可以盖房就弹升级窗，否则只提示
+      // 落到自己地产：可以盖房就弹升级窗，否则只提示
       const chk = canUpgradeTile(room, player, tile, st);
       if (chk.ok) {
         room.pendingUpgrade = { playerId: player.id, tileId: tile.id, cost: chk.cost, next: st.houses + 1 };
@@ -831,12 +835,32 @@ function resolveTile(room, player) {
     }
     const owner = playerOf(room, st.owner);
     if (!owner || owner.bankrupt) return;
-    const rent = scaled(room, tile.rent[st.houses] || 0);
+    const rent = scaled(room, tile.rent[Math.min(st.houses || 0, RULES.maxHouses)] || 0);
+
+    /* 【v10】拆迁道具：踩到他人地产时可以先降级对方建筑、本次免租 */
+    if (player.items && player.items.demo > 0) {
+      room.pendingDemo = {
+        playerId: player.id,
+        tileId: tile.id,
+        ownerId: owner.id,
+        ownerName: owner.name,
+        rent,
+        houses: st.houses || 0,
+      };
+      room.phase = 'awaitDemo';
+      Object.assign(room.lastEvent, {
+        kind: 'demoPrompt',
+        tileName: tile.name,
+        amount: rent,
+        text: `《${tile.name}》是 ${owner.name} 的地产，可以用拆迁道具降级并免租`,
+      });
+      return;
+    }
+
     pushLog(room, `${player.name} 落到 ${tile.name}，向 ${owner.name} 支付租金 $${rent}`);
-    // 租金：服务端自动扣款并转给地产所有者（资金不足会进入债务流程）
     Object.assign(room.lastEvent, {
       kind: 'rent',
-      tier: st.houses,
+      tier: st.houses || 0,
       amount: rent,
       tileName: tile.name,
       fromId: player.id,
@@ -850,96 +874,9 @@ function resolveTile(room, player) {
     return;
   }
 
-  /* ---------- 功能型地产（v7）：6 类专属机制 ---------- */
+  /* ---------- 功能地块（v10）：不可购买，踩到直接触发 ---------- */
   if (tile.type === 'special') {
-    const kind = tile.kind;
-    if (!st.owner) {
-      const askPrice = scaled(room, tile.price);
-      room.pendingBuy = { playerId: player.id, tileId: tile.id, price: askPrice };
-      room.phase = 'awaitBuy';
-      Object.assign(room.lastEvent, {
-        kind: 'land',
-        tileName: tile.name,
-        price: askPrice,
-        text: `${tile.name} 暂无主人，可以买下它`,
-      });
-      return;
-    }
-
-    /* ---- 自己的功能地产：免税港可以领券，其余只提示 ---- */
-    if (st.owner === player.id) {
-      if (kind === 'dutyfree' && !st.mortgaged) {
-        const before = player.freePass || 0;
-        player.freePass = Math.min(RULES.taxFreeCardsMax, before + 1);
-        room.lastEvent.kind = 'special';
-        room.lastEvent.text = player.freePass > before
-          ? `回到自己的免税港，领到 1 张免单券（现有 ${player.freePass} 张）`
-          : `免单券已满 ${RULES.taxFreeCardsMax} 张，本次不再叠加`;
-        pushLog(room, `🛃 ${player.name} 回到免税港，免单券 ${player.freePass}/${RULES.taxFreeCardsMax}`);
-        return;
-      }
-      room.lastEvent.kind = 'own';
-      room.lastEvent.text = `回到自己的「${tile.name}」` + (tile.tag ? `（${tile.tag}）` : '');
-      return;
-    }
-
-    if (st.mortgaged) {
-      room.lastEvent.kind = 'mortgaged';
-      room.lastEvent.text = `${tile.name} 正在抵押中，本次不收费`;
-      pushLog(room, `${tile.name} 已抵押，${player.name} 免费使用`);
-      return;
-    }
-
-    const spOwner = playerOf(room, st.owner);
-    if (!spOwner || spOwner.bankrupt) return;
-    const fee = scaled(room, tile.rent[0] || 0);
-    const feeLabel = kind === 'venue' ? '演出分成' : kind === 'hotel' ? '住宿费' : '使用费';
-    pushLog(room, `${player.name} 停在 ${tile.name}，支付${feeLabel} $${fee} 给 ${spOwner.name}`);
-    Object.assign(room.lastEvent, {
-      kind: 'rent',
-      tier: 0,
-      amount: fee,
-      tileName: tile.name,
-      fromId: player.id,
-      fromName: player.name,
-      toId: spOwner.id,
-      toName: spOwner.name,
-      toColor: spOwner.color,
-      text: `支付「${tile.name}」${feeLabel} $${fee} 给 ${spOwner.name}`,
-    });
-    pay(room, player, fee, spOwner);
-    if (room.debt) return; // 欠费先走债务流程，效果等付清再说
-
-    if (kind === 'dutyfree') {
-      // 免税港：通行费照付；顺带告诉付款方——这里不额外送东西，券是持有者专属
-      room.lastEvent.text += '（免税港的免单券只发给持有者）';
-    } else if (kind === 'studio') {
-      // 录音室：费用照付，持有者回合结束时另有版税（见 advanceTurn）
-      room.lastEvent.text += '（持有者每回合还能领版税）';
-    } else if (kind === 'venue') {
-      // 演出场馆：固定演出分成，已在 fee 里体现
-      pushLog(room, `🏟️ ${spOwner.name} 的演出场馆分成到账 $${fee}`);
-    } else if (kind === 'portal') {
-      // 随机传送站：付完费随机跳到任意一格，并立刻结算那一格
-      const target = pickPortalTarget(room, player.pos);
-      moveTo(room, player, target, false);
-      const dest = BOARD[target];
-      pushLog(room, `🌀 ${player.name} 被传送到《${dest.name}》`);
-      room.lastEvent.text += ` → 传送到《${dest.name}》`;
-      const prevGuard = room._portalGuard;
-      room._portalGuard = true;
-      resolveTile(room, player);
-      room._portalGuard = prevGuard;
-    } else if (kind === 'hotel') {
-      // 专属酒店：付完住宿费，下一回合休息
-      player.skipTurns = (player.skipTurns || 0) + RULES.missTurnCount;
-      pushLog(room, `🏨 ${player.name} 入住专属酒店，下 ${RULES.missTurnCount} 个回合休息`);
-      room.lastEvent.text += `，下回合休息（跳过掷骰）`;
-    } else if (kind === 'lottery') {
-      // 抽奖套房：自动抽一张好运/厄运卡
-      pushLog(room, `🎰 ${player.name} 在抽奖套房自动抽卡`);
-      drawCard(room, player, null);
-    }
+    specialEffect(room, player, tile);
     return;
   }
 
@@ -949,6 +886,14 @@ function resolveTile(room, player) {
   }
 
   if (tile.type === 'gotojail') {
+    room.lastEvent = {
+      tileId: tile.id,
+      at: Date.now(),
+      kind: 'gotojail',
+      tileName: tile.name,
+      text: '被请下台：暂停一回合',
+    };
+    pushLog(room, `👮 ${player.name} 走到「被请下台」`);
     sendToJail(room, player);
     return;
   }
@@ -958,8 +903,113 @@ function resolveTile(room, player) {
     room.lastEvent.kind = 'go';
     room.lastEvent.amount = RULES.passGoBonus;
     pushLog(room, `${player.name} 停在起点，额外领到 $${RULES.passGoBonus}`);
+    return;
+  }
+
+  if (tile.type === 'parking') {
+    room.lastEvent.kind = 'parking';
+    room.lastEvent.text = 'Soundcheck 休息室：这一格什么也不会发生';
+    return;
+  }
+
+  if (tile.type === 'jail') {
+    room.lastEvent.kind = 'visit';
+    room.lastEvent.text = '只是路过后台，探个班';
   }
 }
+
+/** 【v10】六类功能地块的效果（全部免费、不可购买） */
+function specialEffect(room, player, tile) {
+  const k = tile.kind;
+  const ev = { tileId: tile.id, at: Date.now(), kind: 'special', text: '' };
+
+  if (k === 'portal') {
+    const target = pickPortalTarget(room, player.pos);
+    moveTo(room, player, target, false);
+    const dest = BOARD[target];
+    pushLog(room, `🌀 ${player.name} 被随机传送到《${dest.name}》`);
+    Object.assign(ev, { tileId: target, icon: '🌀', teleport: true, text: `随机传送站：传送到《${dest.name}》，并结算该格` });
+    room.lastEvent = ev;
+    if ((room._tileDepth || 0) >= 2) return; // 防止连续传送死循环
+    room._tileDepth = (room._tileDepth || 0) + 1;
+    resolveTile(room, player);
+    room._tileDepth -= 1;
+    return;
+  }
+
+  if (k === 'carddraw') {
+    pushLog(room, `🎴 ${player.name} 在灵感抽取点强制抽卡`);
+    room.lastEvent = ev; // 占位，drawCard 会覆盖
+    drawCard(room, player, null);
+    return;
+  }
+
+  if (k === 'rest') {
+    player.skipTurns = (player.skipTurns || 0) + 1;
+    pushLog(room, `🪑 ${player.name} 在休息驿站歇一场，下一回合跳过掷骰`);
+    room.lastEvent = Object.assign(ev, {
+      icon: '🪑',
+      text: '休息驿站：本回合结束，下一回合跳过掷骰',
+    });
+    return;
+  }
+
+  if (k === 'shield') {
+    const before = player.shield || 0;
+    player.shield = Math.min(RULES.shieldMax, before + 1);
+    pushLog(room, `🛡️ ${player.name} 获得保护结界（${player.shield}/${RULES.shieldMax}）`);
+    room.lastEvent = Object.assign(ev, {
+      icon: '🛡️',
+      text: player.shield > before
+        ? `保护结界：获得 1 次免单护盾（现有 ${player.shield} 次）`
+        : `保护结界：护盾已满 ${RULES.shieldMax} 次`,
+    });
+    return;
+  }
+
+  if (k === 'station') {
+    room.pendingStation = { playerId: player.id, tileId: tile.id };
+    room.phase = 'awaitStation';
+    pushLog(room, `🏛️ ${player.name} 停在房产交易站`);
+    room.lastEvent = Object.assign(ev, {
+      kind: 'stationPrompt',
+      icon: '🏛️',
+      text: '房产交易站：$' + scaled(room, RULES.stationBuyPrice) + ' 买闲置地 / $' + scaled(room, RULES.stationSnatchPrice) + ' 抢他人地',
+    });
+    return;
+  }
+
+  if (k === 'shop') {
+    room.pendingShop = { playerId: player.id, tileId: tile.id };
+    room.phase = 'awaitShop';
+    pushLog(room, `🛍️ ${player.name} 逛周边商店`);
+    room.lastEvent = Object.assign(ev, {
+      kind: 'shopPrompt',
+      icon: '🛍️',
+      text: '周边商店：控步 / 拆迁 / 掠夺 三件道具',
+    });
+  }
+}
+
+/** 【v10】掠夺道具：和他人站在同一格时提供使用机会（每次掷骰只问一次） */
+function offerRob(room, player) {
+  if (!player.items || !player.items.rob) return false;
+  const key = player.id + ':' + (room.rollSeq || 0);
+  if (room._robAsked === key) return false;
+  const others = room.players.filter((p) => p.id !== player.id && !p.bankrupt && p.pos === player.pos);
+  if (!others.length) return false;
+  room._robAsked = key;
+  room.pendingRob = { playerId: player.id, tileId: player.pos, targetIds: others.map((p) => p.id) };
+  room.phase = 'awaitRob';
+  room.lastEvent = {
+    tileId: player.pos,
+    at: Date.now(),
+    kind: 'robPrompt',
+    text: `和 ${others.map((p) => p.name).join('、')} 站在同一格，可以使用掠夺道具`,
+  };
+  return true;
+}
+
 
 /* ---------------------------- 事件卡 ---------------------------- */
 
@@ -1083,23 +1133,24 @@ function drawEvent(room, player) { drawCard(room, player, null); }
  */
 function finishMove(room, player) {
   if (room.phase === 'over') return;
-  if (room.pendingBuy) {
-    room.phase = 'awaitBuy'; // 等玩家决定买不买
-    return;
-  }
-  if (room.pendingUpgrade) {
-    room.phase = 'awaitUpgrade'; // 落到自己地产：等玩家决定是否盖房
-    return;
-  }
-  // 功能地产「VIP 通道」给的额外掷骰
-  if ((player.bonusRolls || 0) > 0 && !room.debt && !player.inJail) {
+  if (room.pendingBuy) { room.phase = 'awaitBuy'; return; }
+  if (room.pendingUpgrade) { room.phase = 'awaitUpgrade'; return; }
+  if (room.pendingDemo) { room.phase = 'awaitDemo'; return; }
+  if (room.pendingStation) { room.phase = 'awaitStation'; return; }
+  if (room.pendingShop) { room.phase = 'awaitShop'; return; }
+  if (room.pendingRob) { room.phase = 'awaitRob'; return; }
+  /* 【v10】掠夺道具：同格有人就先问一句 */
+  if (offerRob(room, player)) return;
+
+  // 额外掷骰（卡牌给的）
+  if ((player.bonusRolls || 0) > 0 && !room.debt) {
     player.bonusRolls -= 1;
     room.phase = 'awaitRoll';
-    pushLog(room, `${player.name} 走 VIP 通道，再掷一次`);
+    pushLog(room, `${player.name} 获得额外掷骰，再掷一次`);
     return;
   }
   const isDouble = !!room._lastDouble;
-  if (isDouble && !player.inJail && !room.debt) {
+  if (isDouble && !room.debt) {
     room.phase = 'awaitRoll';
     pushLog(room, `${player.name} 掷出对子，可以再掷一次`);
   } else {
@@ -1109,86 +1160,40 @@ function finishMove(room, player) {
 }
 
 function doRoll(room, player) {
-  const d1 = 1 + Math.floor(Math.random() * 6);
-  const d2 = 1 + Math.floor(Math.random() * 6);
+  /* 【v10】控步道具：被指定的玩家这一步必须走固定步数 */
+  let d1;
+  let d2;
+  let forced = false;
+  if (player.forceSteps) {
+    const total = Math.max(2, Math.min(12, player.forceSteps));
+    player.forceSteps = 0;
+    forced = true;
+    d1 = Math.min(6, Math.max(1, Math.ceil(total / 2)));
+    d2 = total - d1;
+    if (d2 < 1) { d2 = 1; d1 = total - 1; }
+    if (d2 > 6) { d2 = 6; d1 = total - 6; }
+    pushLog(room, `🎯 ${player.name} 被控步道具指定，本步固定 ${total} 格（${d1}+${d2}）`);
+  } else {
+    d1 = 1 + Math.floor(Math.random() * 6);
+    d2 = 1 + Math.floor(Math.random() * 6);
+  }
   room.dice = [d1, d2];
-  room.rollSeq = (room.rollSeq || 0) + 1; // 【v9】掷骰序号：前端动画时序靠它对齐
-  const isDouble = d1 === d2;
+  room.rollSeq = (room.rollSeq || 0) + 1; // 掷骰序号：前端动画时序靠它对齐
+  const isDouble = !forced && d1 === d2;
   const total = d1 + d2;
 
-  /* --- 在监狱中（v5 新规则）---
-   * 入狱后必须等下个回合才能掷骰；
-   * 连续掷出 2 次对子（中间不能断）才能自动出狱；
-   * 期间可以随时缴保释金直接出来；
-   * 兜底：关满 maxJailTurns 回合强制缴保释金出狱，避免卡死。
-   */
+  /* 万一还在「后台等候」却没被跳过（极端情况）：直接清掉状态继续 */
   if (player.inJail) {
-    if (isDouble) {
-      player.jailDoubles = (player.jailDoubles || 0) + 1;
-      if (player.jailDoubles >= RULES.jailDoublesNeeded) {
-        player.inJail = false;
-        player.jailTurns = 0;
-        player.jailDoubles = 0;
-        pushLog(room, `${player.name} 连续掷出 ${RULES.jailDoublesNeeded} 次对子（${d1}+${d2}），重获舞台通行证！`);
-        room.lastEvent = {
-          tileId: player.pos,
-          at: Date.now(),
-          kind: 'jailOut',
-          amount: total,
-          text: `连续对子逃离后台，前进 ${total} 步`,
-        };
-        moveBy(room, player, total);
-        resolveTile(room, player);
-        finishMove(room, player);
-        return;
-      }
-      player.jailTurns += 1;
-      pushLog(room, `${player.name} 掷出对子 ${d1}+${d2}（${player.jailDoubles}/${RULES.jailDoublesNeeded}），还差一次对子才能离开后台`);
-      room.lastEvent = {
-        tileId: player.pos,
-        at: Date.now(),
-        kind: 'jailStay',
-        text: `对子 ${player.jailDoubles}/${RULES.jailDoublesNeeded}：连续再掷一次对子即可出狱`,
-      };
-      endTurnAuto(room);
-      return;
-    }
-
-    // 没掷出对子：连续计数归零
-    const had = player.jailDoubles || 0;
+    player.inJail = false;
+    player.jailTurns = 0;
     player.jailDoubles = 0;
-    player.jailTurns += 1;
-    if (player.jailTurns >= RULES.maxJailTurns) {
-      const fine = scaled(room, RULES.jailFine);
-      pushLog(room, `${player.name} 关满 ${RULES.maxJailTurns} 回合，强制缴纳保释金 $${fine}`);
-      player.inJail = false;
-      player.jailTurns = 0;
-      pay(room, player, fine, null);
-      if (room.debt) {
-        endTurnAuto(room);
-        return;
-      }
-      moveBy(room, player, total);
-      resolveTile(room, player);
-      finishMove(room, player);
-      return;
-    }
-    pushLog(room, `${player.name} 在后台等候，掷出 ${d1}+${d2}${had ? '，对子连续中断' : ''}`);
-    room.lastEvent = {
-      tileId: player.pos,
-      at: Date.now(),
-      kind: 'jailStay',
-      text: `还差 ${RULES.jailDoublesNeeded} 次连续对子才能出狱`,
-    };
-    endTurnAuto(room);
-    return;
   }
 
-  /* --- 连续三次对子进监狱 --- */
+  /* 连续三次对子 → 下台 */
   if (isDouble) {
     room.doubles += 1;
     if (room.doubles >= 3) {
-      pushLog(room, `${player.name} 连续三次对子，被请进后台`);
+      pushLog(room, `${player.name} 连续三次对子，被请下台`);
       room.doubles = 0;
       room._lastDouble = false;
       sendToJail(room, player);
@@ -1229,6 +1234,9 @@ function rebindPlayerId(room, oldId, newId) {
   }
   if (room.pendingBuy && room.pendingBuy.playerId === oldId) room.pendingBuy.playerId = newId;
   if (room.pendingUpgrade && room.pendingUpgrade.playerId === oldId) room.pendingUpgrade.playerId = newId;
+  ['pendingStation', 'pendingShop', 'pendingDemo', 'pendingRob'].forEach((k) => {
+    if (room[k] && room[k].playerId === oldId) room[k].playerId = newId;
+  });
   if (room.winnerId === oldId) room.winnerId = newId;
   if (room.lastEvent) {
     if (room.lastEvent.fromId === oldId) room.lastEvent.fromId = newId;
@@ -1417,29 +1425,183 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  /* ---- 缴纳保释金 / 使用免狱卡离开后台 ---- */
-  socket.on('game:bail', () => {
+  /* ---- 【v10】房产交易站：买闲置地产 / 抢他人地产 ---- */
+  socket.on('game:station', ({ action, tileId } = {}) => {
     const { room, player } = ctx(socket);
-    if (!room || !player) return;
-    if (!player.inJail) return fail(socket, '你现在不在后台等候');
-    if (!isMyTurn(room, player)) return fail(socket, '还没轮到你');
-    if (player.jailCards > 0) {
-      player.jailCards -= 1;
-      player.inJail = false;
-      player.jailTurns = 0;
-      player.jailDoubles = 0;
-      pushLog(room, `${player.name} 使用免狱卡离开后台`);
-    } else {
-      const fine = scaled(room, RULES.jailFine);
-      if (player.money < fine) return fail(socket, `资金不足以支付保释金（$${fine}）`);
-      pay(room, player, fine, null);
-      player.inJail = false;
-      player.jailTurns = 0;
-      player.jailDoubles = 0;
-      pushLog(room, `${player.name} 支付 $${fine} 保释金，离开后台`);
+    if (!room || !player || !room.pendingStation) return;
+    if (room.pendingStation.playerId !== socket.id) return;
+    if (action === 'cancel') {
+      room.pendingStation = null;
+      room.phase = 'awaitEnd';
+      pushLog(room, `${player.name} 离开了房产交易站`);
+      finishMove(room, player);
+      return broadcast(room);
     }
-    if (!room.debt) room.phase = 'awaitRoll';
+    const tile = BOARD[tileId];
+    const st = room.tiles[tileId];
+    if (!tile || tile.type !== 'property' || !st) return fail(socket, '只能选择地产格');
+    if (action === 'buy') {
+      if (st.owner) return fail(socket, '这块地产已经有主人了');
+      const price = scaled(room, RULES.stationBuyPrice);
+      if (player.money < price) return fail(socket, `现金不足（需要 $${price}）`);
+      player.money -= price;
+      st.owner = player.id;
+      st.houses = 0;
+      st.mortgaged = false;
+      st.boughtAt = price;
+      pushLog(room, `🏛️ ${player.name} 在交易站用 $${price} 买下《${tile.name}》`);
+      room.lastEvent = {
+        tileId: tile.id, at: Date.now(), kind: 'stationBuy',
+        text: `交易站成交：$${price} 买下《${tile.name}》`,
+      };
+    } else if (action === 'snatch') {
+      if (!st.owner || st.owner === player.id) return fail(socket, '这里没有别人的地产可抢');
+      const price = scaled(room, RULES.stationSnatchPrice);
+      if (player.money < price) return fail(socket, `现金不足（需要 $${price}）`);
+      const victim = playerOf(room, st.owner);
+      player.money -= price;
+      st.owner = player.id;
+      st.houses = 0; // 抢夺后等级清零
+      st.mortgaged = false;
+      pushLog(room, `🏛️ ${player.name} 花 $${price} 从 ${victim ? victim.name : '对手'} 手里抢走《${tile.name}》（等级清零）`);
+      room.lastEvent = {
+        tileId: tile.id, at: Date.now(), kind: 'stationSnatch',
+        text: `交易站抢地：$${price} 抢走《${tile.name}》，等级清零`,
+      };
+    } else {
+      return fail(socket, '未知操作');
+    }
+    room.pendingStation = null;
+    room.phase = 'awaitEnd';
+    finishMove(room, player);
     broadcast(room);
+  });
+
+  /* ---- 【v10】周边商店：买道具（每次停留限买一件） ---- */
+  socket.on('game:shop', ({ item } = {}) => {
+    const { room, player } = ctx(socket);
+    if (!room || !player || !room.pendingShop) return;
+    if (room.pendingShop.playerId !== socket.id) return;
+    const priceOf = {
+      step: RULES.shopStepPrice,
+      demo: RULES.shopDemoPrice,
+      rob: RULES.shopRobPrice,
+    };
+    const nameOf = { step: '控步道具', demo: '拆迁道具', rob: '掠夺道具' };
+    if (item && priceOf[item]) {
+      const price = scaled(room, priceOf[item]);
+      if (player.money < price) return fail(socket, `现金不足（需要 $${price}）`);
+      player.money -= price;
+      player.items = player.items || { step: 0, demo: 0, rob: 0 };
+      player.items[item] += 1;
+      pushLog(room, `🛍️ ${player.name} 花 $${price} 买了 1 个${nameOf[item]}`);
+      room.lastEvent = {
+        tileId: room.pendingShop.tileId, at: Date.now(), kind: 'shopBuy',
+        text: `买到${nameOf[item]}（$${price}），库存 ${player.items[item]}`,
+      };
+    }
+    room.pendingShop = null;
+    room.phase = 'awaitEnd';
+    finishMove(room, player);
+    broadcast(room);
+  });
+
+  /* ---- 【v10】道具使用：控步 / 拆迁 / 掠夺 ---- */
+  socket.on('game:itemUse', ({ item, use, targetId, steps } = {}) => {
+    const { room, player } = ctx(socket);
+    if (!room || !player || !player.items) return;
+
+    /* 拆迁：回应「踩到他人地产」的询问 */
+    if (item === 'demo') {
+      const pd = room.pendingDemo;
+      if (!pd || pd.playerId !== socket.id) return;
+      const tile = BOARD[pd.tileId];
+      const st = room.tiles[pd.tileId];
+      const owner = playerOf(room, pd.ownerId);
+      room.pendingDemo = null;
+      if (use && player.items.demo > 0) {
+        player.items.demo -= 1;
+        const before = st.houses || 0;
+        st.houses = Math.max(0, before - 1);
+        pushLog(room, `🔨 ${player.name} 用拆迁道具把《${tile.name}》从 ${LEVEL_LABEL[before] || before + ' 级'} 拆成 ${LEVEL_LABEL[st.houses] || st.houses + ' 级'}，本次免租`);
+        room.lastEvent = {
+          tileId: pd.tileId, at: Date.now(), kind: 'demo',
+          text: `拆迁成功：《${tile.name}》降为 ${LEVEL_LABEL[st.houses] || st.houses + ' 级'}，本次免租`,
+        };
+      } else {
+        pushLog(room, `${player.name} 放弃拆迁，照付租金 $${pd.rent}`);
+        room.lastEvent = {
+          tileId: pd.tileId, at: Date.now(), kind: 'rent',
+          tier: st.houses || 0, amount: pd.rent, tileName: tile.name,
+          fromId: player.id, fromName: player.name,
+          toId: owner ? owner.id : null,
+          toName: owner ? owner.name : '对手',
+          toColor: owner ? owner.color : '#fff',
+          text: `支付租金 $${pd.rent} 给 ${owner ? owner.name : '对手'}`,
+        };
+        pay(room, player, pd.rent, owner);
+      }
+      room.phase = 'awaitEnd';
+      finishMove(room, player);
+      return broadcast(room);
+    }
+
+    /* 掠夺：回应「和他人同格」的询问 */
+    if (item === 'rob') {
+      const pr = room.pendingRob;
+      if (!pr || pr.playerId !== socket.id) return;
+      room.pendingRob = null;
+      if (use && player.items.rob > 0) {
+        player.items.rob -= 1;
+        const targets = pr.targetIds.map((id) => playerOf(room, id)).filter((p) => p && !p.bankrupt);
+        const target = targets[Math.floor(Math.random() * targets.length)];
+        if (target) {
+          const cab = tilesOf(room, target.id);
+          if (Math.random() < 0.5 || !cab.length) {
+            const amt = Math.min(scaled(room, RULES.robCash), target.money);
+            target.money -= amt;
+            player.money += amt;
+            pushLog(room, `🪝 ${player.name} 掠夺 ${target.name} 现金 $${amt}`);
+            room.lastEvent = {
+              tileId: pr.tileId, at: Date.now(), kind: 'rob',
+              text: `掠夺成功：从 ${target.name} 手里抢到 $${amt}`,
+            };
+          } else {
+            const id = cab[Math.floor(Math.random() * cab.length)];
+            const tile = BOARD[id];
+            const before = room.tiles[id].houses || 0;
+            room.tiles[id].owner = player.id;
+            room.tiles[id].houses = 0;
+            pushLog(room, `🪝 ${player.name} 掠夺 ${target.name} 的《${tile.name}》（等级清零）`);
+            room.lastEvent = {
+              tileId: id, at: Date.now(), kind: 'rob',
+              text: `掠夺成功：抢走 ${target.name} 的《${tile.name}》，等级清零${before ? '（原 ' + (LEVEL_LABEL[before] || before + ' 级') + '）' : ''}`,
+            };
+          }
+        }
+      } else {
+        pushLog(room, `${player.name} 没有使用掠夺道具`);
+      }
+      room.phase = 'awaitEnd';
+      finishMove(room, player);
+      return broadcast(room);
+    }
+
+    /* 控步：指定任意玩家（含自己）下一步的步数 */
+    if (item === 'step') {
+      if (!player.items.step) return fail(socket, '没有控步道具');
+      const target = targetId ? playerOf(room, targetId) : player;
+      if (!target || target.bankrupt) return fail(socket, '目标玩家无效');
+      const n = Math.max(RULES.stepMin, Math.min(RULES.stepMax, Math.floor(Number(steps) || 0)));
+      player.items.step -= 1;
+      target.forceSteps = n;
+      pushLog(room, `🎯 ${player.name} 使用控步道具：${target.name} 下一步固定 ${n} 格`);
+      room.lastEvent = {
+        tileId: player.pos, at: Date.now(), kind: 'step',
+        text: `控步生效：${target.name} 下一步固定走 ${n} 格`,
+      };
+      return broadcast(room);
+    }
   });
 
   /* ---- 结束回合（已废弃：现在由服务端自动流转；保留此事件仅作兼容/调试） ---- */
@@ -1687,6 +1849,9 @@ function handleLeave(room, player, socket) {
     room.phase = 'lobby';
   }
   if (room.trade && (room.trade.fromId === player.id || room.trade.toId === player.id)) room.trade = null;
+  ['pendingStation', 'pendingShop', 'pendingDemo', 'pendingRob'].forEach((k) => {
+    if (room[k] && room[k].playerId === player.id) room[k] = null;
+  });
   if (room.turn >= room.players.length) room.turn = 0;
   cleanupRoom(room);
   broadcast(room);
@@ -1729,7 +1894,9 @@ function startGame(room) {
     p.jailDoubles = 0;
     p.jailCards = 0;
     p.bonusRolls = 0;
-    p.freePass = 0;
+    p.shield = 0;
+    p.items = { step: 0, demo: 0, rob: 0 };
+    p.forceSteps = 0;
     p.skipTurns = 0;
     p.bankrupt = false;
   });
@@ -1741,6 +1908,10 @@ function startGame(room) {
   room.doubles = 0;
   room.pendingBuy = null;
   room.pendingUpgrade = null;
+  room.pendingStation = null;
+  room.pendingShop = null;
+  room.pendingDemo = null;
+  room.pendingRob = null;
   room.debt = null;
   room.trade = null;
   room.winnerId = null;

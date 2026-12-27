@@ -2,16 +2,17 @@
 
 一个 Taylor Swift "Eras" 主题的**联机大富翁**网页游戏。Node.js + Express + Socket.IO，房间数据全部放内存，前端单页、移动端优先，可直接一键部署到 Railway。
 
-- 2–4 人同房间联机对战
-- **28 格棋盘**（8×8 外圈）：5 张专辑 = 10 块可升级地产 + **10 块功能地产（6 类）** + 4 张 Era 卡格 + 4 个角落；集齐同专辑才能盖房，满房升级为 **Encore 场馆**
-- **轮次通胀**：每走完一整轮，通胀系数 +6%（上限 ×2.8），所有租金 / 过路费 / 交易价格同步放大
-- 每块地产归属用**正中央的圆形编号徽章（顶部高光）+ 整格品类色铺满**标出，房屋 / Encore 叠在徽章下方，和玩家卡编号一一对应
-- 完整规则：买地 / 盖房 / 收租 / Era 事件卡 / 后台等候（监狱）/ 抵押赎回 / 玩家交易 / 破产出局 / 房主重置
+- 2–4 人同房间联机对战，房间码加入，房主开局 / 重置
+- **32 格棋盘（9×9 外圈 + 上下内凹）**：18 块可升级地产（6 专辑 × 3 首）+ **6 类功能地块（不可购买，踩到直接触发）** + 4 张 Era 卡格 + 4 个角落
+- 6 类功能地块：随机传送站 / 灵感抽取点 / 休息驿站 / 保护结界 / 房产交易站 / 周边商店（商店可买控步 🎯、拆迁 🔨、掠夺 🪝）
+- **轮次通胀**：每走完一整轮 +2%（上限 ×2.4），所有租金 / 交易价格同步放大
+- 地块**单一纯色铺满**（禁渐变、相邻贴合无缝），归属用**正中央深色徽章 + 玩家配色描边 + 编号**标出
+- **四档复古等级图标**：♪ 音符（已购）→ 磁带 → CD → 黑胶唱片（满级 3 级），只在「踩到自己地产」时升级
+- 完整规则：买地 / 升级 / 收租 / Era 事件卡 / 下台停一回合 / 抵押赎回 / 玩家交易 / 破产出局 / 房主重置
 - **3D 立体骰子**：真立方体（`preserve-3d` 六面 + 逐帧空间旋转 + 缓动落地），不是平面翻转
 - **掷骰时序**：骰子落定 → 屏幕中央涂鸦黑白点数 → 棋子移动 → 停稳后再弹窗
-- **房屋等级 3 级**：已购 ♪ 音符 → 磁带 → CD → 黑胶唱片；只能在「踩到自己的地产」时升级
-- **统一底图**：大厅与对局界面共用 `background.jpg`，地块**纯色填充**（无渐变），品类色铺满整块
-- 事件弹窗（买地 / 升级 / 收租 / 抽卡）全部**等棋子走完停稳后**才弹出，居中显示
+- **统一底图**：大厅与对局界面共用 `background.jpg`（无紫色滤镜），弹窗全部屏幕正中
+- **隐身 UI**：资金 / 掷骰 / 资产 / 交易 / 记录默认视觉隐藏（点棋盘中心即可掷骰），只留道具条
 - 移动端优先，320px 小屏无横向滚动，所有按钮 ≥ 44px，支持触摸操作
 
 ---
@@ -874,6 +875,202 @@ function fxGateOpen() {
 - [x] 背景无紫色滤镜，原图直出
 - [x] 六类功能地产逐条实测（见 15.8）
 - [x] 320 / 1280 两档 `scrollWidth - clientWidth = 0`，无 `pageerror`
+
+---
+
+## 16. v10 迭代：32 格内凹棋盘 / 6 类不可购买功能地块 / 隐身 UI / 四档复古等级图标
+
+本轮是一次「棋盘结构 + 功能地块 + 视觉」的整体重做，改动同时落在 `server.js`（规则与棋盘）和 `public/index.html`（布局、图标、弹窗、动画）。
+核心变化一句话：**棋盘从 28 格外扩成 32 格（上下两行中间内凹），功能地块从「可购买的特殊地产」改成「踩到就触发、没有归属」的 6 类事件格，并把资金 / 掷骰 / 资产 / 交易 / 记录这一整排 UI 做成视觉隐身。**
+
+### 16.1 需求与实现对照
+
+| # | 需求 | 实现位置 | 验收方式 |
+| - | --- | --- | --- |
+| 1 | 功能地块重设计为 6 类、**不可购买**、踩到直接触发 | `server.js`：`GROUPS` 新增 `portal/carddraw/rest/shield/station/shop`；`buildBoard()` 里 `ownable:false, rent:null, upgradeable:false`；`isOwnable()` 只认 `type==='property'`；新增 `specialEffect()` | 真实对局逐格落点：传送改变落点、结界 `shield=1`、休息 `skipTurns=1`、抽卡点出卡、交易站/商店进 `awaitStation/awaitShop` |
+| 2 | 移除旧功能地块（免税港 / 录音室 / 演出场馆 / 专属酒店 / 抽奖套房） | `RULES` 删掉 `studioIncome`、`taxFreeCardsMax`、`maxJailTurns`、`jailDoublesNeeded` 及 6 个 `feeFactor`；`advanceTurn()` 删掉录音室版税结算 | 全库 grep 旧字段为 0 命中；走完一圈不再出现「录音室版税 +$90」日志 |
+| 3 | 下台 = 停一回合，且先播黑白涂鸦「下台」动画 | `sendToJail()`：`pos=JAIL_ID, inJail=true, skipTurns=max(skipTurns,1)`；`resolveTile()` 写 `lastEvent.kind='gotojail'`；前端 `showFx()` 命中 `gotojail` → `playDownAnim()`（Impact 大字「下台 / BACKSTAGE / 暂停一回合」，`downIn` 0.46s） | 踩到 24 格：弹「下台」→ 轮到下一位 → 再轮到自己时被跳过并写日志「在后台待了一回合，重新上台」 |
+| 4 | 升级入口只有「踩到自己地产」，取消集齐同色 | v9 已删 `game:upgrade` 与资产面板按钮；v10 保留 `pendingUpgrade` 唯一入口，`canUpgradeTile()` 不看同色组 | 资产面板无升级按钮；踩自己 3 级地只提示「已经是黑胶唱片」 |
+| 5 | 通胀降速 | `inflationStep: 0.02`（每整轮 +2%），`inflationMax: 2.4` | 顶栏 `通胀 ×1.00`，走完一圈才 `×1.02` |
+| 6 | 去掉背景紫色滤镜 | `body::before{content:none}`，`html` 直挂 `background-image` | 注入纯色测试底图，屏幕颜色即原图颜色 |
+| 7 | 时序：点数涂鸦 → 延迟 → 棋子移动 → 停稳 → 弹窗 | `startRollSequence()` → `showRollNumber()`（`NUM_T_MS=1000`）→ `_moveHold` 释放 → 逐格 `STEP_MS=110` → `MODAL_DELAY_MS=320` 后才 `renderModals()` | 采样：点数 1.34s / 移动 2.31s / 弹窗 3.20s |
+| 8 | 上下两边中间内凹，用空出的空间新增地产格 | `GRID=9`，`cellOf()` 让 `3,4,5` 落在 `row=8`、`19,20,21` 落在 `row=2`；`buildBoard()` 末尾补两块 `.notch-plate`（`grid-column:4/7`）把凹处做成「嵌入式舞台条」 | 1280 下 `i2→i3` 位移 84px、`i18→i19` 位移 84px，32 格全部在位 |
+| 9 | 相邻地块无缝贴合 | `#board{gap:0;padding:0}`；`.tile{border-radius:0;border:none;box-shadow:inset 0 0 0 1px rgba(10,6,18,.55)}` | 截图无白色缝隙、无圆角缺口 |
+| 10 | 单一纯色、禁渐变、暖色系、铺满整块 | `.tfill{position:absolute;inset:0;background:var(--tc);opacity:1}`；`.bar{display:none}`；`GROUPS` 全部换成 `#ffbe0b / #e63946 / #fb8500 / #b5179e / #ff8fa3 / #7f5539` 与 6 个功能色 | 逐格取样：每格只有一种色值，无 `linear-gradient` |
+| 11 | 四档等级图标重绘（音符 / 磁带 / CD / 黑胶） | `levelIconSVG(n)` 内联 SVG，渐变 `id` 带随机后缀（避免多格同 id 导致 paint 引用失效、CD 变黑） | 逐格放大截图：磁带双卷轴、CD 彩虹盘面、黑胶纹路 + 金色标签清晰可辨 |
+| 12 | 资金 / 掷骰 / 资产 / 交易 / 记录 视觉隐藏、保留点击 | `.vanish{color:#000!important;opacity:0!important}` + `applyGhostUI(on)`（仅 `room.started` 时生效） | 开局后这些元素 `opacity:0`，但 `click` 仍能触发（点中心也能掷骰） |
+
+### 16.2 棋盘结构：28 → 32 格
+
+```
+        17 18 [19 20 21] 22 23 24      ← 21 格上排，19/20/21 内凹（top notch）
+        16                       25
+        15       · 中央舞台 ·     26
+        14                       27
+        13                       28
+  8  9 10 [11] 12 13 ...             ← 左/右两侧各 8 格
+        7  6  5 [4 3] 2  1  0        ← 下排，3/4/5 内凹（bottom notch）
+```
+
+- 18 块住宅 = 6 专辑 × 3 首，仍走 `property` 全流程（买地 / 升级 / 抵押 / 收租）。
+- 4 张抽卡格：`i=4, 11, 20, 28`。
+- 6 类功能地块各 1 处：`portal i=3`、`shield i=10`、`shop i=14`、`station i=19`、`rest i=22`、`carddraw i=27`。
+- 4 个角：`go 0` / `jail 8` / `parking 16` / `gotojail 24`。
+
+内凹的实现（前端只此一处）：
+
+```js
+const GRID = 9;
+const DIP_DOWN = [3, 4, 5];    // 下排向内凹的三格
+const DIP_UP   = [19, 20, 21]; // 上排向内凹的三格
+
+function cellOf(i) {
+  if (i <= 8)  return { col: 9 - i,      row: DIP_DOWN.includes(i) ? 8 : 9 };
+  if (i <= 16) return { col: 1,          row: 9 - (i - 8) };
+  if (i <= 24) return { col: (i - 15),   row: DIP_UP.includes(i) ? 2 : 1 };
+  return { col: 9,                       row: i - 23 };
+}
+```
+
+凹进去的位置不能空着，否则中间会露一大块背景；所以铺两块 `.notch-plate`（`grid-column:4/7`，`grid-row:1/2` 与 `9/10`），深色 + 单边描边 + 外阴影，做成「舞台条」，上写 `ERAS TOUR` / `THE ERAS TOUR`。
+
+### 16.3 6 类功能地块（不可购买，踩到即触发）
+
+| 地块 | 颜色 | 触发效果 | 关键字段 |
+| --- | --- | --- | --- |
+| 随机传送站 portal | `#00b4d8` | 随机跳到任意一格并继续结算（`_tileDepth` 上限 2，防连环传送死循环） | `room._tileDepth` |
+| 灵感抽取点 carddraw | `#9b5de5` | 强制触发一次好运 / 厄运抽卡 | `lastCard` |
+| 休息驿站 rest | `#90be6d` | `skipTurns += 1`，下一回合直接跳过 | `player.skipTurns` |
+| 保护结界 shield | `#06d6a0` | `shield += 1`（上限 2），下次被收租 / 罚款整单免除并消耗一层 | `player.shield` |
+| 房产交易站 station | `#d4a373` | 弹出交易站：$350 直接买一块闲置地产 / $500 强抢他人地产（等级清零） | `pendingStation`、`phase='awaitStation'` |
+| 周边商店 shop | `#ef476f` | 弹出商店，每次停留限买一件：控步 $260 / 拆迁 $300 / 掠夺 $380 | `pendingShop`、`items{step,demo,rob}` |
+
+`buildBoard()` 里这些格子统一：
+
+```js
+{ id, type, name, group, color: GROUPS[group].color,
+  ownable: false, rent: null, upgradeable: false,
+  tag: '随机传送', icon: '🌀', desc: '随机传送到棋盘任意位置' }
+```
+
+`isOwnable()` 因此收敛成一行 —— **只有 `property` 能被买、被收租、被升级**：
+
+```js
+const isOwnable = (t) => !!t && t.type === 'property';
+```
+
+### 16.4 三件道具（周边商店）
+
+| 道具 | 价格 | 效果 | 事件 |
+| --- | --- | --- | --- |
+| 控步 🎯 | $260 | 指定任意玩家（含自己）下一步走 1~12 格，写进 `forceSteps`，`doRoll()` 优先消费它（拆成两颗骰子的和） | `game:itemUse {item:'step', targetId, steps}` |
+| 拆迁 🔨 | $300 | 踩到他人房产时先弹窗询问：使用则对方**降一级**且**本次免租** | `game:itemUse {item:'demo', use:true}` → `pendingDemo` |
+| 掠夺 🪝 | $380 | 与他人同格时询问：50% 抢 $300 现金 / 50% 抢一处房产（等级清零、不继承） | `game:itemUse {item:'rob', use:true}` → `pendingRob` |
+
+服务端两次幂等保护：`room._robAsked = playerId + ':' + rollSeq` 防止同一次停留反复弹掠夺窗；`pendingDemo/Station/Shop/Rob` 任一存在时 `canAutoAdvance()` 返回 `false`，回合不会偷偷跳走。
+
+### 16.5 规则：下台 = 停一回合
+
+```js
+function sendToJail(room, player) {
+  player.pos = JAIL_ID;
+  player.inJail = true;
+  player.skipTurns = Math.max(player.skipTurns || 0, RULES.jailSkipTurns); // 1
+  // 不再扣保释金、不再比「连掷对子」；对子那套已整体删除
+}
+```
+
+`advanceTurn()` 跳过逻辑：
+
+```js
+if (p.skipTurns > 0) {
+  p.skipTurns -= 1;
+  if (p.inJail) { p.inJail = false; p.jailTurns = 0; p.jailDoubles = 0; pushLog(`${p.name} 在后台待了一回合，重新上台`); }
+  else pushLog(`${p.name} 在休息驿站待机，本回合跳过`);
+  return advanceTurn(room); // 继续找下一位
+}
+```
+
+前端的「下台」动画是纯 CSS 大字涂鸦（`Impact` + 白色填充 + 3px 黑描边 + 硬阴影 + `rotate(-7deg)` + `downIn` 弹入），1.65s 后自动收起。**注意描边不能给太粗**：`-webkit-text-stroke` 是居中描边，7px 会把汉字笔画整根盖掉、只剩空心轮廓，最终取 3px + 多层 `text-shadow` 做厚度。
+
+### 16.6 隐身 UI（视觉隐藏但保留点击）
+
+```css
+.vanish, .vanish *{ color:#000!important; opacity:0!important; }
+```
+
+```js
+function applyGhostUI(on) {
+  ['players','logline','btn-roll','btn-assets','btn-trade','btn-log']
+    .forEach(id => { const el = $(id); if (el) el.classList.toggle('vanish', on); });
+}
+// 只有在 room.started 时才隐身；大厅、结算页仍然正常显示
+```
+
+隐身后掷骰改由**点棋盘中心**触发：
+
+```js
+$('board-center').addEventListener('click', () => {
+  if (!App.room || !App.room.started) return;
+  if (App.room.phase !== 'awaitRoll' || App.debt) return;
+  if (!isMyTurn() || App._rolling) return;
+  roll();
+});
+```
+
+唯一保留可见的操作区是新增的 `#item-bar`：三个道具格子（🎯 / 🔨 / 🪝 + 数量），点控步开 `showStepModal()`（选玩家 + 1~12 步滑杆），点拆迁 / 掠夺弹使用说明。这是「隐身 UI」下玩家仍需要的必要出口。
+
+### 16.7 视觉：纯色贴合 + 四档复古图标
+
+- **纯色**：每格只有一个 `--tc`，`.tfill` 铺满 `inset:0`，原来的顶部色条 `.bar` 直接 `display:none`；
+- **无缝**：`#board{gap:0}` + `.tile{border-radius:0}`，只留 1px `inset` 描边当分界线；
+- **等级图标**（`levelIconSVG(n)`，全部内联 SVG，跟着徽章缩放不掉字）：
+
+| 等级 | 图标 | 画法 |
+| - | --- | --- |
+| 0 已购未升级 | 金色八分音符 | 金色三段渐变 + 深棕描边 + 高光短线 |
+| 1 | 磁带 | 深棕渐变机身 + 金色边框 + 米色标签纸 + 双卷轴 + 两颗螺丝 |
+| 2 | CD | 蓝→粉→金四段渐变盘面 + 白色反光环 + 金色内圈 + 中心孔 |
+| 3 满级 | 黑胶唱片 | 径向渐变黑盘 + 3 圈纹路 + 金色标签 + 边缘高光弧 |
+
+> 踩过的坑：渐变用固定 `id="gLv2"` 时，多块地格重复同名 `id`，一旦先插入的那块被 `innerHTML` 重建，后面的格子 `fill="url(#gLv2)"` 就指向不存在的元素，**CD 直接变黑**。现在每个实例的渐变 `id` 都拼了随机后缀（`gLv2 + uid`）。
+
+徽章尺寸 `0.46 cell`、边框 `0.028 cell`、内层图标 `86%`，底色 `rgba(9,6,16,.9)`（够深，才能压住暖色地块、让黑胶和 CD 都看得清），玩家配色做描边、右上角小圆标写玩家编号。
+
+### 16.8 数值速查（v10）
+
+| 项 | 位置 | 值 |
+| --- | --- | --- |
+| 开局资金 | `RULES.startMoney` | 1800 |
+| 过起点奖励 | `RULES.passGoBonus` | 250 |
+| 租金倍率 | `RULES.rentFactors` | `[0.5, 0.95, 1.5, 2.2]`（基础租金 = 地价 × 0.5） |
+| 升级费 | `RULES.houseCostFactor` | 地价 × 0.7 / 级 |
+| 满级 | `RULES.maxHouses` | 3（黑胶唱片） |
+| 抵押 / 赎回 | `mortgageFactor` / `mortgageInterest` | 0.5 / 12% |
+| 通胀 | `inflationStep` / `inflationMax` | +2% / 轮，上限 2.4 |
+| 下台停回合 | `jailSkipTurns` | 1 |
+| 结界上限 | `shieldMax` | 2 |
+| 交易站 | `stationBuyPrice` / `stationSnatchPrice` | 350 / 500 |
+| 商店 | `shopStepPrice` / `shopDemoPrice` / `shopRobPrice` | 260 / 300 / 380 |
+| 掠夺现金 | `robCash` | 300 |
+| 控步范围 | `stepMin` / `stepMax` | 1 ~ 12 |
+| 自动流转延时 | `autoAdvanceMs`（`AUTO_ADVANCE_MS` 可覆盖） | 1500ms |
+
+### 16.9 自测清单（v10）
+
+- [x] 棋盘 32 格全在位，`i2→i3`、`i18→i19` 各内凹 84px，`#board-center` 590×421
+- [x] 传送站落点改变并继续结算（实测跳到 27 并续抽到 Fan Project）
+- [x] 保护结界 `shield=1`，后续付租提示「保护结界生效，免付 $120」
+- [x] 休息驿站 `skipTurns=1`，跳过一回合后归零
+- [x] 灵感抽取点直接出卡（`lastCard.title` 有值）
+- [x] 交易站 $350 买入归自己；他人 $500 抢夺后归抢夺者且 `houses=0`
+- [x] 商店买控步 → 目标 `forceSteps=5`，下一掷固定走 5 格
+- [x] 拆迁：对方 2 级房降为 1 级，自己本次不扣租金
+- [x] 掠夺：同格弹窗，目标列表正确
+- [x] 下台：`inJail=true, skipTurns=1`，两轮后 `inJail=false`，日志写「重新上台」
+- [x] 四档图标放大可辨（音符 / 磁带 / CD / 黑胶），徽章底色压住暖色地块
+- [x] 长曲名 `We Are Never Ever Getting Back Together` 完整换行不省略
+- [x] 1280 与 320 两档 `scrollWidth - clientWidth = 0`，`pageerror` 为空
 
 ---
 
