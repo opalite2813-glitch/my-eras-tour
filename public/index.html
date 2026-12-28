@@ -74,7 +74,7 @@ html[data-layout="text"] .tile .tname{line-height:1;letter-spacing:-.03em}
 button{
   font-family:inherit;color:#fff;border:none;cursor:pointer;
   min-height:44px;border-radius:12px;font-size:14px;font-weight:600;
-  background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.07));
+  background:#000;
   border:1px solid var(--line);
   transition:transform .08s ease,opacity .15s ease;
   padding:0 12px;
@@ -82,10 +82,10 @@ button{
 }
 button:active{transform:scale(.97)}
 button:disabled{opacity:.34;cursor:not-allowed}
-button.primary{background:linear-gradient(180deg,#ff8fc0,#e0418c);border-color:rgba(255,255,255,.35);box-shadow:0 6px 18px rgba(224,65,140,.35)}
-button.gold{background:linear-gradient(180deg,#ffe0a1,#f0b23c);color:#3b2400;border-color:rgba(255,255,255,.4)}
-button.ghost{background:rgba(255,255,255,.08)}
-button.danger{background:linear-gradient(180deg,#ff8080,#c93a3a)}
+button.primary{background:#e0418c;border-color:rgba(255,255,255,.35);box-shadow:0 6px 18px rgba(224,65,140,.35)}
+button.gold{background:#f0b23c;color:#3b2400;border-color:rgba(255,255,255,.4)}
+button.ghost{background:#000}
+button.danger{background:#c93a3a}
 button.sm{min-height:44px;font-size:12px;border-radius:10px;padding:0 12px}
 input,select{
   font-family:inherit;font-size:15px;color:#fff;
@@ -176,6 +176,7 @@ input:focus{border-color:var(--pink)}
 }
 #board{
   position:relative;
+  /* 【v15】不属于地块的空白区域全部透明 */
   width:min(100%,var(--board-max));
   aspect-ratio:1/1;
   display:grid;
@@ -185,9 +186,10 @@ input:focus{border-color:var(--pink)}
   gap:0;                 /* 相邻地块边缘完全贴合，不留任何间隙 */
   padding:0;
   border-radius:12px;
-  background:rgba(12,8,22,.72);
-  border:1px solid rgba(255,255,255,.14);
-  box-shadow:0 18px 40px rgba(0,0,0,.5);
+  /* 【v15】底板全透明：不属于地块的空白一律透明，露出页面背景 */
+  background:transparent;
+  border:none;
+  box-shadow:none;
   touch-action:manipulation;
   overflow:hidden;
 }
@@ -207,13 +209,17 @@ input:focus{border-color:var(--pink)}
   display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:6px;padding:6px;text-align:center;
   border-radius:12px;
-  background:
-    radial-gradient(circle at 50% 26%,rgba(200,158,255,.20),rgba(0,0,0,0) 64%),
-    #35244f;
+  /* 【v15】中央区完全透明：骰子周围不再有紫色底板 */
+  background:transparent;
   border:none;
   box-shadow:none;
   overflow:hidden;
 }
+#board-center .center-title,
+#board-center .wait-hint,
+#board-center .now-playing,
+#board-center .now-sub,
+#board-center .dice-tip{text-shadow:0 2px 10px rgba(0,0,0,.85)}
 .center-title{
   font-size:11px;letter-spacing:.22em;color:rgba(255,255,255,.55);font-weight:700;
 }
@@ -387,10 +393,11 @@ input:focus{border-color:var(--pink)}
  * ---------------------------------------------------------- */
 /* 【v13】徽章缩到左下角：不再压住歌名，歌名与价格各占上下 */
 .tile .ownmark{
-  position:absolute;left:calc(var(--cell)*.04);bottom:calc(var(--cell)*.03);
-  transform:scale(.62);transform-origin:left bottom;
+  /* 【v15】等级图标（音符/磁带/CD/黑胶）放到地块正中央并放大 */
+  position:absolute;left:50%;top:54%;
+  transform:translate(-50%,-50%) scale(.7);transform-origin:center center;
   z-index:4;display:none;align-items:center;justify-content:center;
-  width:calc(var(--cell)*.32);height:calc(var(--cell)*.32);
+  width:calc(var(--cell)*.4);height:calc(var(--cell)*.4);
   border-radius:50%;
   background:var(--own-color,#888);
   border:calc(var(--cell)*.022) solid rgba(8,5,14,.88);
@@ -401,9 +408,9 @@ input:focus{border-color:var(--pink)}
   opacity:0;transition:transform .22s cubic-bezier(.34,1.56,.64,1),opacity .16s ease;
   pointer-events:none;
 }
-.tile.owned .ownmark{display:flex;opacity:1;transform:scale(1)}
+.tile.owned .ownmark{display:flex;opacity:1;transform:translate(-50%,-50%) scale(1)}
 .tile .ownmark .lvicon{display:flex;align-items:center;justify-content:center;width:100%;height:100%}
-.tile .ownmark .lvicon svg{width:72%;height:72%;display:block;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.5))}
+.tile .ownmark .lvicon svg{width:80%;height:80%;display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))}
 .tile .ownmark .ownnum{
   position:absolute;right:calc(var(--cell)*-.05);top:calc(var(--cell)*-.05);
   min-width:calc(var(--cell)*.16);height:calc(var(--cell)*.16);
@@ -415,15 +422,15 @@ input:focus{border-color:var(--pink)}
 }
 /* 已购地块：名字压到顶部、徽章居中、租金落在底部 —— 三层不打架 */
 .tile.owned .tname{
-  position:absolute;left:0;right:0;top:calc(var(--cell)*.02);
-  height:62%;max-height:none;overflow:hidden;
-  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;
-  font-size:calc(var(--cell)*.135);line-height:1.02;letter-spacing:0;
+  position:absolute;left:0;right:0;top:calc(var(--cell)*.015);
+  height:34%;max-height:none;overflow:hidden;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+  font-size:calc(var(--cell)*.108);line-height:1.0;letter-spacing:0;
   text-overflow:ellipsis;
 }
 .tile.owned .tprice{
-  position:absolute;right:calc(var(--cell)*.05);left:auto;bottom:calc(var(--cell)*.045);display:block;
-  font-size:calc(var(--cell)*.1);opacity:.85;text-align:right;
+  position:absolute;left:0;right:0;bottom:calc(var(--cell)*.02);display:block;
+  font-size:calc(var(--cell)*.095);opacity:.9;text-align:center;
 }
 .tile.owned .tfill{opacity:1}
 .tile.mortgaged-tile .ownmark{filter:grayscale(.85) brightness(.85)}
@@ -451,6 +458,14 @@ input:focus{border-color:var(--pink)}
   z-index:5;
 }
 .token.active{box-shadow:0 0 0 2px rgba(255,255,255,.55),0 2px 10px rgba(0,0,0,.6)}
+/* 【v15】棋子旁的小箭头：直观显示本局行进方向（↺ 逆时针 / ↻ 顺时针） */
+.token .dir{
+  position:absolute;top:-.42em;right:-.42em;
+  font-size:.66em;line-height:1;font-weight:900;
+  color:#fff;text-shadow:0 0 3px #000,0 1px 3px #000;
+  pointer-events:none;
+}
+.token .dir.hide{display:none}
 
 /* 玩家状态栏 */
 #players{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:5px;width:100%}
@@ -458,8 +473,9 @@ input:focus{border-color:var(--pink)}
 .pcard{
   display:flex;flex-direction:column;gap:2px;
   padding:6px 8px;border-radius:11px;
-  background:rgba(255,255,255,.07);
-  border:1px solid rgba(255,255,255,.1);
+  /* 【v15】资产面板：不透明纯黑底 */
+  background:#000;
+  border:1px solid rgba(255,255,255,.14);
   min-height:52px;overflow:hidden;
   cursor:pointer;
 }
@@ -583,7 +599,7 @@ input:focus{border-color:var(--pink)}
 .list{display:flex;flex-direction:column;gap:8px}
 .item{
   display:flex;align-items:center;gap:8px;
-  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);
+  background:#000;border:1px solid rgba(255,255,255,.12);
   border-radius:12px;padding:8px 10px;
 }
 .item .swatch{width:6px;align-self:stretch;border-radius:3px;flex:none}
@@ -640,7 +656,7 @@ input:focus{border-color:var(--pink)}
 }
 .fx-card{
   padding:9px 14px;border-radius:14px;font-size:13px;font-weight:700;
-  background:rgba(24,16,40,.96);border:1px solid rgba(255,255,255,.2);
+  background:#000;border:1px solid rgba(255,255,255,.2);
   box-shadow:0 12px 34px rgba(0,0,0,.55);
   animation:fxIn .26s ease both;text-align:center;line-height:1.35;
 }
@@ -817,7 +833,7 @@ input:focus{border-color:var(--pink)}
 .item-chip{
   display:flex;align-items:center;gap:5px;
   min-height:44px;padding:0 12px;border-radius:12px;
-  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);
+  background:#000;border:1px solid rgba(255,255,255,.22);
   color:#fff;font-size:13px;font-weight:700;
 }
 .item-chip b{color:var(--gold)}
@@ -1606,11 +1622,14 @@ function render() {
 /* 【v9】抽卡动画独立触发：服务端 room.lastCard 一变就播，
  * 即使卡片效果把玩家挪走、lastEvent 被落格结果覆盖，也不影响动画 */
 function maybePlayCard(room) {
-  const c = room && room.lastCard;
+  /* 【v15】卡面来自服务端私有事件 card:mine（只有抽卡本人收到），
+     room.lastCard 已废弃；pending 存在时优先播它 */
+  const c = App._pendingCard || (room && room.lastCard);
   if (!c || !c.at) return;
   if (c.at === App._lastCardAt) return;
   if (!fxGateOpen()) { scheduleFxRetry(); return; }
   App._lastCardAt = c.at;
+  if (App._pendingCard && App._pendingCard.at === c.at) App._pendingCard = null;
   playCardAnim(c);
 }
 
@@ -1642,6 +1661,14 @@ function renderTiles() {
     el.classList.toggle('owned', !!owner);
     el.classList.toggle('mortgaged-tile', !!st.mortgaged);
     el.style.setProperty('--own-color', owner ? owner.color : 'transparent');
+    /* 【v15】买下之后：整块地皮底色 = 该玩家专属纯色（纯色，无渐变），文字转深色保证对比 */
+    if (owner) {
+      el.style.setProperty('--tc', owner.color);
+      el.style.setProperty('--ink', '#171022');
+    } else {
+      el.style.setProperty('--tc', tile.color || '#f6c3e0');
+      el.style.setProperty('--ink', tile.ink || '#26262b');
+    }
     el.style.opacity = st.mortgaged ? '.55' : '1';
 
     /* 【v9】归属 + 等级标识：正中央的图标徽章（音符 / 磁带 / CD / 黑胶） */
@@ -1918,14 +1945,17 @@ function playCardAnim(ev) {
 }
 
 function showFx(room) {
-  const e = room && room.lastEvent;
+  /* 【v15】优先消费事件队列（state 到达时就抓下来的），队列空了才退回 room.lastEvent */
+  if (!App._fxQ) App._fxQ = [];
+  while (App._fxQ.length && Date.now() - App._fxQ[0].at > 15000) App._fxQ.shift();
+  const e = App._fxQ[0] || (room && room.lastEvent);
   if (!e || !e.at) return;
-  /* 【v9】走格 / 点数动画期间先不播横幅与抽卡动画，落地后重试 */
+  /* 走格 / 点数动画 / 弹窗期间先不播，闸门打开后重试（轮询，不丢事件） */
   if (!fxGateOpen()) { scheduleFxRetry(); return; }
-  /* 首帧只用来对齐基线：老事件不补弹。开局那一刻先对齐一次，
-     之后第一次抽卡/收租就能正常弹出，不会被吞掉 */
-  if (!fxInited) { fxInited = true; lastFxAt = e.at; return; }
-  if (e.at === lastFxAt) return;
+  if (!fxInited) fxInited = true;
+  if (e.at === lastFxAt) { if (App._fxQ[0] === e) App._fxQ.shift(); return; }
+  if (Date.now() - e.at > 15000) { lastFxAt = e.at; if (App._fxQ[0] === e) App._fxQ.shift(); return; }
+  if (App._fxQ[0] === e) App._fxQ.shift();
   lastFxAt = e.at;
 
   const mineId = App.myId;
@@ -1946,8 +1976,9 @@ function showFx(room) {
   } else if (e.kind === 'land') {
     text = '🎤 抵达《' + e.tileName + '》· ' + money(e.price) + ' 待售';
   } else if (e.kind === 'card') {
-    playCardAnim(e);   // 抽卡：播洗牌 / 抽牌 / 翻牌动画，不再弹横幅
-    return;
+    /* 【v15】卡面动画只给抽卡者本人（走 card:mine），这里只出「谁抽到什么、发生了什么」的全局横幅 */
+    text = e.publicText || e.text || '';
+    cls = e.deck === 'luck' ? 'gain' : 'rent';
   } else if (e.kind === 'gotojail') {
     playDownAnim();
     text = '👮 ' + e.text;
@@ -2255,6 +2286,13 @@ function placeToken(el, pos, idx) {
 
 const STEP_MS = 110;                 /* 棋子每走一格的耗时（毫秒） */
 
+/* 【v15】棋子内容 = 玩家编号 + 行进方向小箭头（↺ 逆时针 / ↻ 顺时针，首次掷骰前隐藏） */
+function paintToken(el, p, idx) {
+  const dir = p.dir || 0;
+  el.innerHTML = '<span class="tnum">' + (p.token || idx + 1) + '</span>' +
+    '<span class="dir' + (dir ? '' : ' hide') + '">' + (dir < 0 ? '↻' : '↺') + '</span>';
+}
+
 function renderTokens(instant) {
   const room = App.room;
   if (!room) return;
@@ -2266,7 +2304,7 @@ function renderTokens(instant) {
       const el0 = document.createElement('div');
       el0.className = 'token';
       el0.style.background = p.color;
-      el0.textContent = p.token || idx + 1;
+      paintToken(el0, p, idx);
       layer0.appendChild(el0);
       tokenEls[p.id] = el0;
       el0._pos = p.pos;
@@ -2284,12 +2322,13 @@ function renderTokens(instant) {
       el = document.createElement('div');
       el.className = 'token';
       el.style.background = p.color;
-      el.textContent = p.token || idx + 1;
+      paintToken(el, p, idx);
       layer.appendChild(el);
       tokenEls[p.id] = el;
       el._pos = p.pos;
       placeToken(el, p.pos, idx);
     }
+    paintToken(el, p, idx);
     el.classList.toggle('active', currentP() && currentP().id === p.id);
     el.style.zIndex = currentP() && currentP().id === p.id ? 6 : 5;
 
@@ -2302,7 +2341,9 @@ function renderTokens(instant) {
       const from = el._pos;
       const to = p.pos;
       const len = room.tiles.length;
-      const steps = ((to - from) % len + len) % len;
+      /* 【v15】按本局固定方向推导步数：dir=+1 索引递增（逆时针），dir=-1 索引递减（顺时针） */
+      const dir = p.dir || 1;
+      const steps = ((((to - from) * dir) % len) + len) % len;
       if (steps === 0 || steps > 12) {
         el._pos = to;
         placeToken(el, to, idx);
@@ -2313,7 +2354,7 @@ function renderTokens(instant) {
       let i = 0;
       const tick = () => {
         i += 1;
-        const pos = (from + i) % len;
+        const pos = (((from + i * dir) % len) + len) % len;
         el._pos = pos;
         placeToken(el, pos, idx);
         if (i < steps) {
@@ -3377,9 +3418,13 @@ function fxGateOpen() {
   return true;
 }
 function scheduleFxRetry() {
+  /* 【v15】改成轮询：走格 / 点位动画 / 弹窗期间会持续挡住横幅，
+     只重试一次会漏掉事件（别人抽卡时你就什么都看不到） */
   clearTimeout(App._fxRetry);
-  App._fxRetry = setTimeout(() => {
-    if (App.room && fxGateOpen()) render();
+  App._fxRetry = setTimeout(function tick() {
+    if (!App.room) return;
+    if (fxGateOpen()) { render(); return; }
+    App._fxRetry = setTimeout(tick, 160);
   }, 140);
 }
 
@@ -3543,13 +3588,20 @@ socket.on('state', (state) => {
     requestSync('版本回退');
   }
 
+  /* 【v15】事件入队：lastEvent 会在下一回合开始时被清空，而横幅要等走格/弹窗结束才能播。
+     所以在 state 一到就按 at 去重入队，showFx 消费队列，事件不会再丢。 */
+  const ev = state && state.lastEvent;
+  if (ev && ev.at && ev.at !== App._lastQAt) {
+    App._lastQAt = ev.at;
+    App._fxQ = App._fxQ || [];
+    App._fxQ.push(ev);
+    while (App._fxQ.length > 8) App._fxQ.shift();
+  }
+
   App.room = state;
   App.rejoin = { code: state.code, name: App.name };
-  /* 开局瞬间对齐事件基线，避免"第一次抽卡被当成历史事件吞掉" */
-  if (!fxInited && state.started && state.lastEvent && state.lastEvent.at) {
-    fxInited = true;
-    lastFxAt = state.lastEvent.at;
-  }
+  /* 【v15】删掉旧的"开局对齐基线"逻辑：它会把开局后第一条事件（常常是第一张卡）吞掉。
+     showFx 已改为按事件时间过滤，不再需要在 state 里对齐。 */
   if (!App.myId) App.myId = socket.id;
 
   /* 自己不在玩家列表里（重连后 socket.id 变了）：问服务端要一次身份 */
@@ -3577,6 +3629,13 @@ socket.on('session:replaced', (d) => {
 });
 
 socket.on('toast', (d) => toast(d.text, d.type === 'error'));
+
+/* 【v15】抽卡私有事件：只有抽卡的本人会收到，其他人永远收不到卡面内容 */
+socket.on('card:mine', (c) => {
+  if (!c || !c.at) return;
+  App._pendingCard = c;
+  maybePlayCard(App.room);
+});
 
 </script>
 </body>

@@ -39,6 +39,8 @@ const RULES = {
 
   /* 【v10】下台 = 停止一回合（跳过下一次行动） */
   jailSkipTurns: 1,
+  /* 【v15】被送进后台的罚款 */
+  jailFine: 200,
 
   /* 【v10】保护结界：最多叠 2 次免单 */
   shieldMax: 2,
@@ -397,6 +399,8 @@ function addPlayer(room, id, name, clientId) {
     token: TOKEN_LABELS[idx] || '1',
     money: RULES.startMoney,
     pos: 0,
+    dir: 0, // 【v15】行进方向：0=未定 / +1=逆时针（索引增大）/ -1=顺时针（索引减小）
+    firstRoll: true, // 【v15】是否还没掷过第一次骰子
     inJail: false,
     jailTurns: 0,
     jailCards: 0,
@@ -508,6 +512,8 @@ function publicState(room) {
       token: p.token,
       money: p.money,
       pos: p.pos,
+    dir: p.dir || 0,
+    firstRoll: p.firstRoll !== false,
       inJail: p.inJail,
       jailCards: p.jailCards,
       jailDoubles: p.jailDoubles || 0,
@@ -788,8 +794,22 @@ function moveBy(room, player, steps) {
     player.money += RULES.passGoBonus;
     pushLog(room, `${player.name} 经过 Eras Tour 开场，领到 $${RULES.passGoBonus}`);
   }
+  if (steps < 0 && from + steps < 0) {
+    player.money += RULES.passGoBonus;
+    pushLog(room, `${player.name} 经过 Eras Tour 开场，领到 $${RULES.passGoBonus}`);
+  }
   player.pos = target;
   return target;
+}
+
+/** 【v15】按玩家本局固定方向走 steps 格：
+ *  dir=+1 逆时针（索引增大：开场 → 右列向上 → 顶排向左 → 左列向下 → 底排向右）
+ *  dir=-1 顺时针（索引减小，路线完全镜像）
+ *  内凹段的所有索引都是有效地块，逐格经过、不跳格。
+ */
+function walk(room, player, steps) {
+  const dir = player.dir || 1;
+  return moveBy(room, player, steps * dir);
 }
 
 function sendToJail(room, player, opts = {}) {
@@ -799,10 +819,14 @@ function sendToJail(room, player, opts = {}) {
   player.jailTurns = 0;
   player.jailDoubles = 0;
   player.skipTurns = Math.max(player.skipTurns || 0, RULES.jailSkipTurns);
-  pushLog(room, `👮 ${player.name} 被请下台，暂停一回合`);
+  player.doubleStreak = 0;
+  /* 【v15】进后台统一罚款 $200 */
+  const fine = RULES.jailFine;
+  pushLog(room, `👮 ${player.name} 被送进后台：罚款 $${fine}，暂停一回合`);
   if (!opts.keepEvent) {
-    pushEvent(room, `👮 ${player.name} 被请下台，暂停一回合`, 'jail');
+    pushEvent(room, `👮 ${player.name} 被送进后台：罚款 $${fine}，暂停一回合`, 'jail');
   }
+  pay(room, player, fine, null);
   endTurnAuto(room);
 }
 
@@ -919,16 +943,16 @@ function resolveTile(room, player) {
   }
 
   if (tile.type === 'gotojail') {
+    /* 【v15】普通停留在「下台」格不再触发入狱：只有连续三次对子 / 指定卡牌才会进后台 */
     room.lastEvent = {
       tileId: tile.id,
       at: Date.now(),
-      kind: 'gotojail',
+      kind: 'gotojailSafe',
       tileName: tile.name,
-      text: '被请下台：暂停一回合',
+      text: '下台格：本格不再触发入狱',
     };
-    pushLog(room, `👮 ${player.name} 走到「被请下台」`);
-  pushEvent(room, `🚪 ${player.name} 走到「被请下台」，下台停一回合`, 'jail');
-    sendToJail(room, player);
+    pushLog(room, `🪩 ${player.name} 停在下台格，本格不再触发入狱`);
+    pushEvent(room, `🪩 ${player.name} 停在下台格（本格不再触发入狱）`, 'info');
     return;
   }
 
@@ -1058,6 +1082,34 @@ function offerRob(room, player) {
  * 抽卡：deck = 'luck' | 'unluck' | null(一半一半，功能地产用)
  * 返回广播给前端的卡牌信息（title / kind / delta / text），前端据此播动画。
  */
+/** 【v15】把卡牌效果翻译成「带具体金额」的人话，卡面与公屏共用 */
+function cardEffectText(room, card) {
+  const e = card.effect;
+  const amt = (v) => `$${scaled(room, v)}`;
+  switch (e.type) {
+    case 'money':
+      return (e.amount >= 0 ? `获得 ${amt(Math.abs(e.amount))}` : `扣除 ${amt(Math.abs(e.amount))}`);
+    case 'collectAll':
+      return `每位对手各付你 ${amt(e.amount)}`;
+    case 'payAll':
+      return `你需付给每位对手 ${amt(e.amount)}`;
+    case 'jail':
+      return `被送进后台：罚款 $${RULES.jailFine}，暂停一回合`;
+    case 'jailCard':
+      return '获得一张「后台通行证」（免入狱一次）';
+    case 'freeUpgrade':
+      return '随机一处自有地产免费升一级';
+    case 'extraRoll':
+      return '额外再掷一次骰子';
+    case 'moveBy':
+      return e.steps < 0 ? `沿当前方向后退 ${Math.abs(e.steps)} 格` : `沿当前方向前进 ${e.steps} 格`;
+    case 'moveTo':
+      return '被直接移到指定地块';
+    default:
+      return '';
+  }
+}
+
 function drawCard(room, player, deck) {
   let useLuck;
   if (deck === 'luck') useLuck = true;
@@ -1075,18 +1127,31 @@ function drawCard(room, player, deck) {
   else if (e.type === 'collectAll') shownAmount = scaled(room, e.amount);
   else if (e.type === 'payAll') shownAmount = scaled(room, e.amount);
 
-  pushLog(room, `🎴 ${player.name} 抽到${useLuck ? '好运卡' : '厄运卡'}：${card.title} — ${card.text}`);
-  pushEvent(room, `🎴 ${player.name} 抽到${useLuck ? '好运卡' : '厄运卡'}「${card.title}」`, 'card');
-  /* 【v9】lastCard 独立于 lastEvent：抽到「后退 3 格」这类会移动的卡时，
-     后续 resolveTile 会覆盖 lastEvent，前端就看不到洗牌/翻牌动画了 */
-  room.lastCard = {
-    at: Date.now(),
-    playerId: player.id,
-    deck: useLuck ? 'luck' : 'unluck',
-    title: card.title,
-    body: card.text,
-    delta: 0,
-  };
+  /* 【v15】卡面私有化：只有抽卡者本人收到 card:mine（含翻牌动画），
+     其他人只收到一条带具体金额的全局事件横幅 */
+  const deckName = useLuck ? '好运卡' : '厄运卡';
+  const effText = cardEffectText(room, card);
+  const cardBody = effText ? `${card.text}（${effText}）` : card.text;
+  const publicText = `🎴 ${player.name} 抽到${deckName}「${card.title}」：${effText || card.title}`;
+
+  pushLog(room, `🎴 ${player.name} 抽到${deckName}「${card.title}」：${effText}`);
+  pushEvent(room, publicText, 'card');
+
+  const sock = io.sockets.sockets.get(player.id);
+  if (sock) {
+    sock.emit('card:mine', {
+      at: Date.now(),
+      playerId: player.id,
+      deck: useLuck ? 'luck' : 'unluck',
+      title: card.title,
+      body: cardBody,
+      effect: effText,
+      delta,
+      amount: shownAmount,
+    });
+  }
+  room.lastCard = null; // 卡面不再广播
+
   room.lastEvent = {
     tileId: player.pos,
     at: Date.now(),
@@ -1095,14 +1160,13 @@ function drawCard(room, player, deck) {
     cardIndex: idx,
     cardTotal: pile.length,
     title: card.title,
-    body: card.text,
+    body: cardBody,
+    publicText,
     effectType: e.type,
     delta,
     amount: shownAmount,
-    text: `${card.title}：${card.text}`,
+    text: publicText,
   };
-
-  room.lastCard.delta = delta;
   if (e.type === 'money') {
     if (delta >= 0) player.money += delta;
     else pay(room, player, -delta, null);
@@ -1120,7 +1184,7 @@ function drawCard(room, player, deck) {
     return;
   }
   if (e.type === 'moveBy') {
-    moveBy(room, player, e.steps);
+    walk(room, player, e.steps); // 【v15】相对本局固定方向
     resolveTile(room, player);
     return;
   }
@@ -1257,8 +1321,20 @@ function doRoll(room, player) {
   }
 
   room._lastDouble = isDouble;
+
+  /* 【v15】首次掷骰定方向：点数和为奇数 → 逆时针；偶数 → 顺时针；之后本局固定不变 */
+  if (!player.dir) {
+    const odd = total % 2 === 1;
+    player.dir = odd ? 1 : -1;
+    player.firstRoll = false;
+    const dirName = odd ? '逆时针' : '顺时针';
+    pushLog(room, `🧭 ${player.name} 首次掷骰 ${total}（${odd ? '奇数' : '偶数'}）→ 本局固定${dirName}行进`);
+    pushEvent(room, `🧭 ${player.name} 首次掷骰 ${total}（${odd ? '奇数' : '偶数'}）→ 本局固定${dirName}行进`, 'dir');
+    room.dirFlash = { playerId: player.id, name: player.name, dir: player.dir, total, at: Date.now() };
+  }
+
   pushLog(room, `${player.name} 掷出 ${d1} + ${d2} = ${total}`);
-  moveBy(room, player, total);
+  walk(room, player, total); // 【v15】按本局固定方向逐格前进（内凹段也会逐格经过）
   resolveTile(room, player);
   finishMove(room, player);
 }
