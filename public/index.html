@@ -215,6 +215,15 @@ input:focus{border-color:var(--pink)}
   box-shadow:none;
   overflow:hidden;
 }
+/* 【v17】人少 → 网格小（8×8 / 7×7）→ 中央舞台变矮：藏掉次要文字、骰子略微收小，
+   保证「轮到你 / 点数」在小舞台上不被裁切 */
+#board.compact-center .center-title,
+#board.compact-center .wait-hint,
+#board.compact-center .now-playing,
+#board.compact-center .now-sub,
+#board.compact-center .dice-tip{display:none}
+#board.compact-center .dice-row{--ds:clamp(18px,calc(var(--cell)*.62),54px);gap:calc(var(--cell)*.18);margin:0}
+#board[data-g="7"] .center-hint{display:none}
 #board-center .center-title,
 #board-center .wait-hint,
 #board-center .now-playing,
@@ -955,6 +964,10 @@ input:focus{border-color:var(--pink)}
 .shop-row .sn span{font-size:10.5px;color:rgba(255,255,255,.62);line-height:1.3;display:block}
 .shop-row .sp{font-size:12px;font-weight:800;color:var(--gold);flex:none}
 .shop-row.off{opacity:.42;cursor:not-allowed}
+/* 【v17】控步道具选人：点击后必须看得见选中态（原来缺这条 CSS，点了没反应） */
+.shop-row{cursor:pointer;transition:background .15s,border-color .15s}
+.shop-row.hl{border-color:var(--pink);background:rgba(255,111,174,.16);box-shadow:0 0 0 1px rgba(255,111,174,.55) inset}
+.shop-row.hl .sp{color:#fff}
 </style>
 </head>
 <body>
@@ -1417,19 +1430,62 @@ fetch('/api/board')
  *  - 外圈：底边(0-8) → 左列(9-15) → 顶边(16-24)
  *  - 内圈：第 2 行(25-32) → 第 3 行(32-40 见下) → 右列(41-43) → 第 7 行(44-51) → 第 8 行(52-59)
  *  凹陷区已经全部用地块填满，格子之间不留任何空白 */
-const POS = [
-  /* 【v14】台阶改到第 3 列：上排第 1~3 格在外线 → 第 4、5 格逐级下沉两层 → 内缩带 → 右侧对称台阶回外线；下排镜像 */
-  [9,9],[8,9],[7,9],[6,9],[5,9],[4,9],[3,9],[2,9],[1,9],
-  [1,8],[1,7],
-  [2,7],[3,7],[3,6],[3,5],[3,4],[3,3],
-  [2,3],[1,3],
-  [1,2],
-  [1,1],
-  [2,1],[3,1],[4,1],[5,1],[6,1],[7,1],[8,1],
-  [9,1],[9,2],[9,3],
-  [8,3],[7,3],[7,4],[7,5],[7,6],[7,7],
-  [8,7],[9,7],[9,8],
-];
+let POS = buildPositions(9);
+
+/* 【v17】按网格边长 G 生成台阶环坐标（1-based，G×G）
+ *  - 右列：col G，行 G→1 笔直向上
+ *  - 上排：第 1、2 格在外基准线（row 1）→ 第 3 格起下沉两级到 row 3 的内缩带 → 对称上回外线
+ *  - 左列：col 1，行 2→G-1
+ *  - 下排：上排的镜像
+ *  - 内凹段全部是有效地块，首尾相接、无跳格 */
+function buildPositions(G) {
+  G = Math.max(7, Math.min(9, Number(G) || 9));
+  const pos = [];
+  const push = (r, c) => pos.push([r, c]);
+  for (let r = G; r >= 1; r -= 1) push(r, G);          // 右列（含起点 (G,G)）
+  push(1, G - 1); push(1, G - 2);                       // 上排外基准 2 格
+  push(2, G - 2); push(3, G - 2);                       // 第 3 格起下沉两级
+  for (let c = G - 3; c >= 3; c -= 1) push(3, c);       // 内缩带（row 3）
+  push(2, 3); push(1, 3);                               // 上行两级回外线
+  push(1, 2); push(1, 1);                               // 上排左侧外基准 2 格（含左上角）
+  for (let r = 2; r <= G - 1; r += 1) push(r, 1);       // 左列
+  push(G, 1); push(G, 2); push(G, 3);                   // 下排镜像
+  push(G - 1, 3); push(G - 2, 3);
+  for (let c = 4; c <= G - 2; c += 1) push(G - 2, c);
+  push(G - 1, G - 2); push(G, G - 2);
+  push(G, G - 1);
+  return pos;
+}
+
+/** 当前本局棋盘（开局后以服务端下发的 board 为准；大厅阶段先用默认 40 格） */
+function boardTiles() {
+  const r = App.room;
+  if (r && r.board && r.board.length) return r.board;
+  return (App.cfg && App.cfg.board) || [];
+}
+
+/** 格数 → 网格边长：32→7、36→8、40→9 */
+function gridOf(n) {
+  return Math.max(7, Math.min(9, Math.round(((Number(n) || 40) - 4) / 4)));
+}
+
+/** 棋盘几何随人数自适应：网格大小、坐标表、中央舞台都跟着变 */
+function applyBoardGeometry() {
+  const G = gridOf(boardTiles().length);
+  App._G = G;
+  POS = buildPositions(G);
+  const b = $('board');
+  if (!b) return;
+  b.style.gridTemplateColumns = 'repeat(' + G + ',1fr)';
+  b.style.gridTemplateRows = 'repeat(' + G + ',1fr)';
+  b.dataset.g = String(G);
+  b.classList.toggle('compact-center', G < 9);
+  const center = $('board-center');
+  if (center) {
+    center.style.gridColumn = '2 / ' + (G - 1);
+    center.style.gridRow = '4 / ' + (G - 2);
+  }
+}
 
 function cellOf(i) {
   const p = POS[i] || POS[0];
@@ -1448,8 +1504,18 @@ function tfsFor(name) {
 
 function buildBoard() {
   const board = $('board');
+  const tiles = boardTiles();
+  if (!tiles.length) return;
+  /* 【v17】棋盘会随人数变化（40/36/32 格）：内容变了就整块重建，
+     几何（网格边长、坐标表、中央舞台）同步适配 */
+  const key = tiles.map((t) => t.name).join('|');
+  if (App._boardKey === key) return;
+  App._boardKey = key;
+  applyBoardGeometry();
+  tileEls.forEach((el) => { if (el && el.parentNode) el.parentNode.removeChild(el); });
+  tileEls.length = 0;
 
-  App.cfg.board.forEach((tile, i) => {
+  tiles.forEach((tile, i) => {
     const { col, row } = cellOf(i);
     const el = document.createElement('div');
     el.className = 'tile' + (tile.type === 'go' || tile.type === 'jail' || tile.type === 'parking' || tile.type === 'gotojail' ? ' corner' : '');
@@ -1496,16 +1562,19 @@ function buildBoard() {
     tileEls[i] = el;
   });
 
-  // 棋子层
+  // 棋子层（重建时永远压在最后一层）
   board.appendChild($('tokens'));
   syncCellSize();
-  window.addEventListener('resize', syncCellSize);
-  // 棋盘从隐藏变可见、切换布局、旋转屏幕都会改变宽度，用 ResizeObserver 兜住
-  if (window.ResizeObserver) {
-    new ResizeObserver(() => {
-      const w = board.clientWidth;
-      if (w && w !== App._cellW) syncCellSize();
-    }).observe(board);
+  if (!App._boardObs) {
+    App._boardObs = true;
+    window.addEventListener('resize', syncCellSize);
+    // 棋盘从隐藏变可见、切换布局、旋转屏幕都会改变宽度，用 ResizeObserver 兜住
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => {
+        const w = board.clientWidth;
+        if (w && w !== App._cellW) syncCellSize();
+      }).observe(board);
+    }
   }
 }
 
@@ -1562,7 +1631,7 @@ function syncCellSize() {
   if (!b) return;
   const w = b.clientWidth;
   if (!w) return;                      // 隐藏状态（大厅）时不要写死 16px
-  const cell = w / 9;       // 【v11】9×9 网格，无 padding、无 gap：整块 9 等分
+  const cell = w / (App._G || 9);   // 【v17】按当前网格边长（9/8/7）等分，无 padding、无 gap
   const px = Math.max(14, cell);
   document.documentElement.style.setProperty('--cell', px + 'px');
   b.classList.toggle('small-cell', px < 42); // 小格子改用紧凑排版
@@ -1607,6 +1676,7 @@ function render() {
   $('app').style.display = 'grid';
   $('lobby').style.display = room.started || room.players.length ? 'none' : 'flex';
 
+  buildBoard();   /* 【v17】人数变化 → 棋盘格数变化 → 重建地块与几何 */
   renderHeader();
   renderTiles();
   renderPlayers();
@@ -1629,6 +1699,10 @@ function maybePlayCard(room) {
   const c = App._pendingCard || (room && room.lastCard);
   if (!c || !c.at) return;
   if (c.at === App._lastCardAt) return;
+  /* 【v17】card:mine 比 state 先到：先确认"这次抽卡的棋局状态"已经到本地，
+     否则会在棋子还没走的时候就翻牌（旧 bug：卡面比棋子先出现） */
+  const recent = room && room.lastEvent;
+  if (!recent || !recent.at || recent.at < c.at - 30) { scheduleFxRetry(); return; }
   /* 【v16】必须等棋子完全停在目标格，才播翻牌动画 */
   if (!tokensSettled() || !fxGateOpen()) { scheduleFxRetry(); return; }
   App._lastCardAt = c.at;
@@ -1652,7 +1726,7 @@ function renderTiles() {
   const room = App.room;
   const tokenNo = (p) => room.players.findIndex((x) => x.id === p.id) + 1;
 
-  App.cfg.board.forEach((tile, i) => {
+  boardTiles().forEach((tile, i) => {
     const el = tileEls[i];
     if (!el) return;
     /* 【v10】功能地块不可购买：不参与归属渲染 */
@@ -1953,6 +2027,22 @@ function showFx(room) {
   while (App._fxQ.length && Date.now() - App._fxQ[0].at > 15000) App._fxQ.shift();
   const e = App._fxQ[0] || (room && room.lastEvent);
   if (!e || !e.at) return;
+  /* 【v17】抽卡播报只给"别人"，而且要等抽卡者的翻牌动画 + 结算全部结束
+     - 抽卡者本人：卡面动画已单独播过，不再重复横幅
+     - 其他玩家：等棋子走完 + 翻牌动画时长（holdMs）之后才弹 */
+  if (e.kind === 'card' || (e.holdMs && e.fromId)) {
+    if (e.kind === 'card' && e.fromId && e.fromId === App.myId) {
+      if (App._fxQ[0] === e) App._fxQ.shift();
+      lastFxAt = e.at;
+      return;
+    }
+    if (e.fromId && e.fromId !== App.myId) {
+      /* 以「棋子落定」为锚点：落定后 + 翻牌动画时长，才是别人该看到播报的时刻 */
+      if (!tokensSettled()) { scheduleFxRetry(); return; }
+      if (e.notBefore === undefined) e.notBefore = Date.now() + (e.holdMs || 2600) + 250;
+    }
+    if (Date.now() < e.notBefore) { scheduleFxRetry(); return; }
+  }
   /* 走格 / 点数动画 / 弹窗期间先不播，闸门打开后重试（轮询，不丢事件） */
   if (!fxGateOpen()) { scheduleFxRetry(); return; }
   if (!fxInited) fxInited = true;
@@ -2221,29 +2311,39 @@ function showItemHint(name) {
 /* 控步道具：指定任意玩家下一步固定步数 */
 function showStepModal() {
   const meP = me();
-  if (!meP || !(meP.items && meP.items.step)) return;
-  const room = App.room;
+  if (!meP) return toast('请先进入房间', true);
+  if (!(meP.items && meP.items.step)) return toast('还没有控步道具：走到「周边商店」可以拿到道具', true);
   if (!isMyTurn()) return toast('只能在自己回合使用道具', true);
+  const room = App.room;
   const opts = room.players.map((p, i) =>
-    '<label class="shop-row" data-pid="' + p.id + '">' +
+    '<button type="button" class="shop-row' + (p.id === App.myId ? ' hl' : '') + '" data-pid="' + p.id + '">' +
     '<span class="si" style="color:' + p.color + '">' + (i + 1) + '</span>' +
     '<span class="sn"><b>' + escapeHtml(p.name) + (p.id === App.myId ? '（我）' : '') + '</b>' +
     '<span>当前在第 ' + (p.pos + 1) + ' 格' + (p.forceSteps ? ' · 已被控步 ' + p.forceSteps : '') + '</span></span>' +
-    '<span class="sp">选择</span></label>'
+    '<span class="sp" data-role="pick">' + (p.id === App.myId ? '已选择' : '选择') + '</span></button>'
   ).join('');
   const card = openModal(
     '<h3>🎯 控步道具</h3>' +
-    '<div class="sub">先选目标玩家，再定他下一步必须走几格（1~12）。</div>' +
+    '<div class="sub">先点一行选目标玩家（会被高亮），再定他下一步必须走几格（1~12）。</div>' +
     opts +
     '<div class="sub" style="margin-top:8px">下一步步数：<b id="step-n">6</b> 格</div>' +
     '<input id="step-range" type="range" min="1" max="12" value="6" style="width:100%;margin:6px 0" />' +
     '<div class="modal-actions"><button class="ghost" data-close="1">取消</button></div>'
   );
   let picked = App.myId;
-  card.querySelectorAll('.shop-row').forEach((row) => {
-    row.onclick = () => {
+  const rows = Array.prototype.slice.call(card.querySelectorAll('.shop-row'));
+  rows.forEach((row) => {
+    row.onclick = (ev) => {
+      ev.preventDefault();
       picked = row.dataset.pid;
-      card.querySelectorAll('.shop-row').forEach((r) => r.classList.toggle('hl', r === row));
+      rows.forEach((r) => {
+        const on = r === row;
+        r.classList.toggle('hl', on);
+        const tag = r.querySelector('[data-role="pick"]');
+        if (tag) tag.textContent = on ? '已选择' : '选择';
+      });
+      const p = room.players.find((x) => x.id === picked);
+      toast('已选择目标：' + (p ? p.name : ''), false);
     };
   });
   const rng = card.querySelector('#step-range');
@@ -2506,7 +2606,7 @@ function renderModals() {
 
 /* ---------------- 买地提示 ---------------- */
 function showBuyPrompt(tileId) {
-  const tile = App.cfg.board[tileId];
+  const tile = boardTiles()[tileId];
   const meP = me();
   const askPrice = (App.room.pendingBuy && App.room.pendingBuy.price) || px(tile.price);
   const can = meP.money >= askPrice;
@@ -2538,7 +2638,7 @@ function showUpgradePrompt() {
   const room = App.room;
   const pu = room.pendingUpgrade;
   if (!pu) return;
-  const tile = App.cfg.board[pu.tileId];
+  const tile = boardTiles()[pu.tileId];
   const st = room.tiles[pu.tileId] || { houses: 0 };
   const houses = st.houses || 0;
   const max = App.cfg.rules.maxHouses;      /* v9：满级 3 */
@@ -2580,7 +2680,7 @@ function showDebtPrompt() {
   const meP = me();
   const canRaise = meP.money + meP.props.reduce((s, id) => {
     const st = room.tiles[id];
-    return s + (st.mortgaged ? 0 : App.cfg.board[id].mortgageValue);
+    return s + (st.mortgaged ? 0 : boardTiles()[id].mortgageValue);
   }, 0);
   const card = openModal(
     '<h3>💸 资金不足</h3>' +
@@ -2611,7 +2711,7 @@ function showIncomingTrade() {
   const room = App.room;
   const t = room.trade;
   const from = room.players.find((p) => p.id === t.fromId);
-  const list = (ids) => ids.map((id) => '《' + App.cfg.board[id].name + '》').join('、') || '无';
+  const list = (ids) => ids.map((id) => '《' + boardTiles()[id].name + '》').join('、') || '无';
   const card = openModal(
     '<h3>🤝 来自 ' + escapeHtml(from ? from.name : '对手') + ' 的交易</h3>' +
     '<div class="sub">' +
@@ -2654,7 +2754,7 @@ function showStationPrompt() {
   const buyPrice = px(rules.stationBuyPrice);
   const snatchPrice = px(rules.stationSnatchPrice);
   const meP = me();
-  const rows = App.cfg.board.filter((t) => t.type === 'property').map((t) => {
+  const rows = boardTiles().filter((t) => t.type === 'property').map((t) => {
     const st = room.tiles[t.id] || {};
     if (!st.owner) return { id: t.id, name: t.name, act: 'buy', price: buyPrice };
     if (st.owner !== App.myId) {
@@ -2701,7 +2801,7 @@ function showStationPrompt() {
 function showDemoPrompt() {
   const room = App.room;
   const pd = room.pendingDemo;
-  const tile = App.cfg.board[pd.tileId];
+  const tile = boardTiles()[pd.tileId];
   const card = openModal(
     '<h3>🔨 使用拆迁道具？</h3>' +
     '<div class="sub">你走到了 <b>' + escapeHtml(pd.ownerName) + '</b> 的《' + escapeHtml(tile.name) + '》<br>' +
@@ -2864,7 +2964,7 @@ function assetsHTML() {
   const groups = {};
   const specials = [];
   meP.props.forEach((id) => {
-    const t = App.cfg.board[id];
+    const t = boardTiles()[id];
     if (t.type === 'special') { specials.push(id); return; }
     groups[t.group] = groups[t.group] || { label: t.groupLabel, color: t.color, ids: [] };
     groups[t.group].ids.push(id);
@@ -2893,14 +2993,14 @@ function assetsHTML() {
 
   Object.keys(groups).forEach((g) => {
     const info = groups[g];
-    const all = App.cfg.board.filter((t) => t.type === 'property' && t.group === g).map((t) => t.id);
+    const all = boardTiles().filter((t) => t.type === 'property' && t.group === g).map((t) => t.id);
     const complete = all.every((id) => room.tiles[id] && room.tiles[id].owner === meP.id);
     const anyMortgaged = all.some((id) => room.tiles[id] && room.tiles[id].mortgaged);
     html += '<div class="section-title">' + info.label +
       (complete ? ' · 全套齐' + (anyMortgaged ? '（有抵押，需先赎回）' : ' · 可盖房') : ' · 还差 ' + (all.length - info.ids.length) + ' 处') + '</div>';
     html += '<div class="list">';
     info.ids.forEach((id) => {
-      const t = App.cfg.board[id];
+      const t = boardTiles()[id];
       const st = room.tiles[id];
       const houses = st.houses || 0;
       let extra = '';
@@ -2918,7 +3018,7 @@ function assetsHTML() {
   if (specials.length) {
     html += '<div class="section-title">功能地产 · 特殊机制</div><div class="list">';
     specials.forEach((id) => {
-      const t = App.cfg.board[id];
+      const t = boardTiles()[id];
       const st = room.tiles[id];
       const extra = st.mortgaged
         ? '<button class="sm gold" data-redeem="' + id + '">赎回</button>'
@@ -2963,7 +3063,7 @@ function showPlayerAssets(p) {
   const room = App.room;
   const groups = {};
   p.props.forEach((id) => {
-    const t = App.cfg.board[id];
+    const t = boardTiles()[id];
     groups[t.group] = groups[t.group] || { label: t.groupLabel, color: t.color, ids: [] };
     groups[t.group].ids.push(id);
   });
@@ -2974,7 +3074,7 @@ function showPlayerAssets(p) {
   Object.keys(groups).forEach((g) => {
     html += '<div class="section-title">' + groups[g].label + '</div><div class="list">';
     groups[g].ids.forEach((id) => {
-      const t = App.cfg.board[id];
+      const t = boardTiles()[id];
       const st = room.tiles[id];
       const houses = st.houses || 0;
       html += '<div class="item' + (st.mortgaged ? ' mortgaged' : '') + '">' +
@@ -2994,7 +3094,7 @@ function showPlayerAssets(p) {
  * 地块详情
  * ========================================================== */
 function showTileInfo(i) {
-  const t = App.cfg.board[i];
+  const t = boardTiles()[i];
   const room = App.room;
   const isProp = t.type === 'property';
   const isSpecial = t.type === 'special';
@@ -3141,7 +3241,7 @@ function showTrade() {
   }
 
   function chkHtml(id, checked) {
-    const t = App.cfg.board[id];
+    const t = boardTiles()[id];
     const isOffer = meP.props.includes(id);
     return '<label class="chk"><input type="checkbox" ' + (checked ? 'checked' : '') + ' ' +
       (isOffer ? 'data-offer="' + id + '"' : 'data-request="' + id + '"') + '>' +
@@ -3463,7 +3563,13 @@ function scheduleFxRetry() {
   clearTimeout(App._fxRetry);
   App._fxRetry = setTimeout(function tick() {
     if (!App.room) return;
-    if (fxGateOpen()) { render(); return; }
+    const top = (App._fxQ || [])[0];
+    const wait = top && top.notBefore ? top.notBefore - Date.now() : 0;
+    if (fxGateOpen()) {
+      if (wait > 0) { App._fxRetry = setTimeout(tick, Math.min(wait + 20, 500)); return; }
+      render();
+      return;
+    }
     App._fxRetry = setTimeout(tick, 160);
   }, 140);
 }

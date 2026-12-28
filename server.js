@@ -39,6 +39,7 @@ const RULES = {
 
   /* 【v10】下台 = 停止一回合（跳过下一次行动） */
   jailSkipTurns: 1,
+  cardPublicDelayMs: 2600, // 【v17】抽卡动画时长：这段时间内不向其他玩家播报本次抽卡
   /* 【v15】被送进后台的罚款 */
   jailFine: 200,
 
@@ -233,8 +234,8 @@ const EVENT_CARDS = LUCK_CARDS.concat(UNLUCK_CARDS);
  * ============================================================ */
 
 /** 生成完整棋盘数据（含租金表） */
-function buildBoard() {
-  return BOARD_SPEC.map((spec, id) => {
+function buildBoard(specs) {
+  return (specs || BOARD_SPEC).map((spec, id) => {
     /* 功能型地产：可买、可抵押、可交易，但不能盖房，使用费固定为售价的 specialRentFactor */
     if (spec.type === 'special') {
       /* 【v10】功能地块：不可购买、不可抵押、不可升级，踩到直接触发效果 */
@@ -286,13 +287,62 @@ const BOARD = buildBoard();
 const BOARD_SIZE = BOARD.length;
 const JAIL_ID = BOARD.findIndex((t) => t.type === 'jail'); // 后台等候（监狱）所在格
 const GO_ID = BOARD.findIndex((t) => t.type === 'go');
-const GROUP_TILES = BOARD.reduce((acc, t) => {
-  if (t.type === 'property') {
-    acc[t.group] = acc[t.group] || [];
-    acc[t.group].push(t.id);
+/* 【v17】棋盘改为按人数生成：所有取格子 / 取长度的操作都要经过房间自己的棋盘 */
+const boardOf = (room) => (room && room.board && room.board.length ? room.board : BOARD);
+const T = (room, id) => boardOf(room)[id];
+const boardLen = (room) => boardOf(room).length;
+const jailIdOf = (room) => boardOf(room).findIndex((t) => t.type === 'jail');
+const goIdOf = (room) => boardOf(room).findIndex((t) => t.type === 'go');
+
+/** 某张专辑在「本局棋盘」上的全部格子（人少时专辑可能只剩 1 张） */
+function groupTilesOf(room, group) {
+  if (!room._gt || room._gtKey !== (room.board ? room.board.length : 0)) {
+    const m = {};
+    boardOf(room).forEach((t) => {
+      if (t && t.type === 'property') {
+        m[t.group] = m[t.group] || [];
+        m[t.group].push(t.id);
+      }
+    });
+    room._gt = m;
+    room._gtKey = room.board ? room.board.length : 0;
   }
-  return acc;
-}, {});
+  return room._gt[group] || [];
+}
+
+/** 人数 → 网格边长：4 人 9×9(40 格)、3 人 8×8(36 格)、2 人 7×7(32 格) */
+function gridForPlayers(n) {
+  return Math.max(7, Math.min(9, (Number(n) || 2) + 5));
+}
+/** 台阶环的总格数：2H+2W+4（H=W=G） */
+function tilesForGrid(G) {
+  return 4 * G + 4;
+}
+
+/** 【v17】按人数生成本局棋盘：功能格全部保留，地产按均匀间隔抽掉几首 */
+function boardForPlayers(n) {
+  const G = gridForPlayers(n);
+  const total = tilesForGrid(G);
+  const fixedSpecs = BOARD_SPEC.filter((t) => t.type !== 'property');
+  const propSpecs = BOARD_SPEC.filter((t) => t.type === 'property');
+  const need = Math.max(4, Math.min(propSpecs.length, total - fixedSpecs.length));
+  const keep = new Set();
+  if (need >= propSpecs.length) {
+    propSpecs.forEach((_, i) => keep.add(i));
+  } else {
+    for (let i = 0; i < need; i += 1) {
+      keep.add(Math.round((i * (propSpecs.length - 1)) / (need - 1)));
+    }
+  }
+  let pi = 0;
+  const specs = [];
+  BOARD_SPEC.forEach((t) => {
+    if (t.type !== 'property') { specs.push(t); return; }
+    if (keep.has(pi)) specs.push(t);
+    pi += 1;
+  });
+  return buildBoard(specs);
+}
 
 /** 是否可被玩家持有：普通地产 + 功能型地产（功能地产不可升级） */
 const isOwnable = (t) => !!t && t.type === 'property'; /* 【v10】功能地块不再可购买 */
@@ -447,11 +497,12 @@ function tilesOf(room, playerId) {
 }
 
 function ownsWholeGroup(room, playerId, group) {
-  return (GROUP_TILES[group] || []).every((id) => room.tiles[id].owner === playerId);
+  const ids = groupTilesOf(room, group);
+  return ids.length > 0 && ids.every((id) => room.tiles[id] && room.tiles[id].owner === playerId);
 }
 
 function groupHasMortgage(room, group) {
-  return (GROUP_TILES[group] || []).some((id) => room.tiles[id].mortgaged);
+  return groupTilesOf(room, group).some((id) => room.tiles[id] && room.tiles[id].mortgaged);
 }
 
 /** 判断某块地产现在能不能盖房，返回 { ok, cost, reason } */
@@ -489,7 +540,7 @@ function mortgageCapacity(room, player) {
   return tilesOf(room, player.id).reduce((sum, id) => {
     const st = room.tiles[id];
     if (st.mortgaged) return sum;
-    return sum + BOARD[id].mortgageValue;
+    return sum + T(room, id).mortgageValue;
   }, 0);
 }
 
@@ -505,6 +556,8 @@ function publicState(room) {
     dice: room.dice,
     rollSeq: room.rollSeq || 0, // 【v9】掷骰序号（前端每次变化都重播「点数动画 → 移动」）
     tiles: room.tiles,
+    board: boardOf(room),   // 【v17】本局棋盘（人数不同 → 格子数不同）
+    size: boardLen(room),
     players: room.players.map((p) => ({
       id: p.id,
       name: p.name,
@@ -788,9 +841,10 @@ function moveTo(room, player, target, collectGo) {
 
 function moveBy(room, player, steps) {
   const from = player.pos;
-  let target = (from + steps) % BOARD_SIZE;
-  if (target < 0) target += BOARD_SIZE;
-  if (steps > 0 && from + steps >= BOARD_SIZE) {
+  const len = boardLen(room);
+  let target = (from + steps) % len;
+  if (target < 0) target += len;
+  if (steps > 0 && from + steps >= len) {
     player.money += RULES.passGoBonus;
     pushLog(room, `${player.name} 经过 Eras Tour 开场，领到 $${RULES.passGoBonus}`);
   }
@@ -812,9 +866,17 @@ function walk(room, player, steps) {
   return moveBy(room, player, steps * dir);
 }
 
+/* 【v17】入狱原因 → 播报文案（必须写清「谁 + 为什么 + 结果」） */
+const JAIL_REASON_TEXT = {
+  triple: '连续三次掷出对子',
+  card: '抽到厄运卡',
+  tile: '踩到下台地块',
+  other: '',
+};
+
 function sendToJail(room, player, opts = {}) {
   /* 【v10】下台 = 停止一回合：进后台，下一次轮到自己时直接跳过 */
-  player.pos = JAIL_ID;
+  player.pos = jailIdOf(room);
   player.inJail = true;
   player.jailTurns = 0;
   player.jailDoubles = 0;
@@ -822,9 +884,26 @@ function sendToJail(room, player, opts = {}) {
   player.doubleStreak = 0;
   /* 【v15】进后台统一罚款 $200 */
   const fine = RULES.jailFine;
-  pushLog(room, `👮 ${player.name} 被送进后台：罚款 $${fine}，暂停一回合`);
-  if (!opts.keepEvent) {
-    pushEvent(room, `👮 ${player.name} 被送进后台：罚款 $${fine}，暂停一回合`, 'jail');
+  /* 【v17】必须写明入狱原因：三连对子 / 抽到厄运卡 / 踩到下台地块 */
+  let why = JAIL_REASON_TEXT[opts.reason] || JAIL_REASON_TEXT.other;
+  if (opts.reason === 'card' && opts.cardTitle) why = `抽到厄运卡「${opts.cardTitle}」`;
+  const msg = why
+    ? `👮 ${player.name} ${why}，进入后台：罚款 $${fine}，暂停一回合`
+    : `👮 ${player.name} 进入后台：罚款 $${fine}，暂停一回合`;
+  pushLog(room, msg);
+  if (!opts.keepEvent) pushEvent(room, msg, 'jail');
+  if (opts.lastEvent !== false) {
+    const fromCard = opts.reason === 'card';
+    room.lastEvent = {
+      tileId: jailIdOf(room),
+      at: Date.now(),
+      kind: 'gotojail',
+      reason: opts.reason || 'other',
+      amount: fine,
+      text: msg,
+      /* 【v17】由卡牌导致的入狱，同样要等抽卡动画播完再向其他玩家播报 */
+      ...(fromCard ? { fromId: player.id, fromName: player.name, holdMs: RULES.cardPublicDelayMs } : {}),
+    };
   }
   pay(room, player, fine, null);
   endTurnAuto(room);
@@ -833,17 +912,17 @@ function sendToJail(room, player, opts = {}) {
 /** 随机传送站：随机挑一格（不弹回去、不落回原位） */
 function pickPortalTarget(room, from) {
   for (let i = 0; i < 16; i += 1) {
-    const t = Math.floor(Math.random() * BOARD_SIZE);
+    const t = Math.floor(Math.random() * boardLen(room));
     if (t === from) continue;
-    const dest = BOARD[t];
+    const dest = T(room, t);
     if (dest.type === 'special' && dest.kind === 'portal') continue;
     return t;
   }
-  return (from + 5) % BOARD_SIZE;
+  return (from + 5) % boardLen(room);
 }
 
 function resolveTile(room, player) {
-  const tile = BOARD[player.pos];
+  const tile = T(room, player.pos);
   // lastEvent 会广播给所有人，前端靠 at 去重后弹提示（租金、买地、事件卡…）
   room.lastEvent = { tileId: tile.id, at: Date.now(), text: '' };
 
@@ -952,9 +1031,7 @@ function resolveTile(room, player) {
       amount: RULES.jailFine,
       text: `${player.name} 走进下台格，被送进后台：罚款 $${RULES.jailFine}，暂停一回合`,
     };
-    pushLog(room, `🪩 ${player.name} 走到「下台」，被送进后台（罚款 $${RULES.jailFine}，暂停一回合）`);
-    pushEvent(room, `👮 ${player.name} 走到「下台」→ 进入后台：罚款 $${RULES.jailFine}，暂停一回合`, 'jail');
-    sendToJail(room, player);
+    sendToJail(room, player, { reason: 'tile' });
     return;
   }
 
@@ -986,7 +1063,7 @@ function specialEffect(room, player, tile) {
   if (k === 'portal') {
     const target = pickPortalTarget(room, player.pos);
     moveTo(room, player, target, false);
-    const dest = BOARD[target];
+    const dest = T(room, target);
     pushLog(room, `🌀 ${player.name} 被随机传送到《${dest.name}》`);
     Object.assign(ev, { tileId: target, icon: '🌀', teleport: true, text: `${player.name} 踩到随机传送站，被传送到《${dest.name}》并结算该格` });
     room.lastEvent = ev;
@@ -1159,6 +1236,8 @@ function drawCard(room, player, deck) {
     at: Date.now(),
     kind: 'card',
     deck: useLuck ? 'luck' : 'unluck',
+    fromId: player.id,
+    fromName: player.name,
     cardIndex: idx,
     cardTotal: pile.length,
     title: card.title,
@@ -1168,13 +1247,14 @@ function drawCard(room, player, deck) {
     delta,
     amount: shownAmount,
     text: publicText,
+    holdMs: RULES.cardPublicDelayMs, // 【v17】其他玩家等抽卡动画结算完再看到播报
   };
   if (e.type === 'money') {
     if (delta >= 0) player.money += delta;
     else pay(room, player, -delta, null);
     return;
   }
-  if (e.type === 'jail') { sendToJail(room, player); return; }
+  if (e.type === 'jail') { sendToJail(room, player, { reason: 'card', cardTitle: card.title }); return; }
   if (e.type === 'jailCard') {
     player.jailCards += 1;
     room.lastEvent.text = '获得一张「后台通行证」（免狱卡）';
@@ -1210,7 +1290,7 @@ function drawCard(room, player, deck) {
   if (e.type === 'freeUpgrade') {
     // 找一处最便宜的可升级地产，免费升一级
     const owned = tilesOf(room, player.id)
-      .map((id) => ({ id, tile: BOARD[id], st: room.tiles[id] }))
+      .map((id) => ({ id, tile: T(room, id), st: room.tiles[id] }))
       .filter((x) => x.tile.type === 'property' && !x.st.mortgaged && x.st.houses < RULES.maxHouses)
       .sort((a, b) => a.st.houses - b.st.houses || a.tile.price - b.tile.price);
     if (owned.length) {
@@ -1303,17 +1383,9 @@ function doRoll(room, player) {
       player.doubleStreak = 0;
       room._lastDouble = false;
       room.doubles = 0;
-      pushLog(room, `⚠️ ${player.name} 连续三次对子，被请回台`);
-      pushEvent(room, `⚠️ ${player.name} 连掷三次对子，被请回台`, 'recall');
-      room.lastEvent = {
-        kind: 'recall',
-        at: Date.now(),
-        tileId: player.pos,
-        text: `${player.name} 连掷三次对子，请回台`,
-        fromId: player.id,
-        fromName: player.name,
-      };
-      sendToJail(room, player, { keepEvent: true });
+      /* 【v17】第三次对子判定完成 → 直接进后台（棋子不再移动），播报写明原因 */
+      pushLog(room, `⚠️ ${player.name} 连续三次对子，请回台`);
+      sendToJail(room, player, { reason: 'triple' });
       return;
     }
     pushEvent(room, `🎲 ${player.name} 掷出对子 ${d1}+${d2}（连续 ${player.doubleStreak} 次）`, 'dice');
@@ -1528,7 +1600,7 @@ io.on('connection', (socket) => {
     if (!room || !player) return;
     if (!room.pendingBuy || room.pendingBuy.playerId !== socket.id) return;
     const tileId = room.pendingBuy.tileId;
-    const tile = BOARD[tileId];
+    const tile = T(room, tileId);
     const st = room.tiles[tileId];
     if (st.owner) return;
     const price = room.pendingBuy.price != null ? room.pendingBuy.price : scaled(room, tile.price);
@@ -1550,7 +1622,7 @@ io.on('connection', (socket) => {
     const { room, player } = ctx(socket);
     if (!room || !player) return;
     if (!room.pendingBuy || room.pendingBuy.playerId !== socket.id) return;
-    const passedTile = BOARD[room.pendingBuy.tileId];
+    const passedTile = T(room, room.pendingBuy.tileId);
     room.pendingBuy = null;
     pushLog(room, `${player.name} 放弃了《${passedTile.name}》`);
     pushEvent(room, `🙅 ${player.name} 放弃购买《${passedTile.name}》`, 'pass');
@@ -1570,7 +1642,7 @@ io.on('connection', (socket) => {
       finishMove(room, player);
       return broadcast(room);
     }
-    const tile = BOARD[tileId];
+    const tile = T(room, tileId);
     const st = room.tiles[tileId];
     if (!tile || tile.type !== 'property' || !st) return fail(socket, '只能选择地产格');
     if (action === 'buy') {
@@ -1622,7 +1694,7 @@ io.on('connection', (socket) => {
     if (item === 'demo') {
       const pd = room.pendingDemo;
       if (!pd || pd.playerId !== socket.id) return;
-      const tile = BOARD[pd.tileId];
+      const tile = T(room, pd.tileId);
       const st = room.tiles[pd.tileId];
       const owner = playerOf(room, pd.ownerId);
       room.pendingDemo = null;
@@ -1677,7 +1749,7 @@ io.on('connection', (socket) => {
             };
           } else {
             const id = cab[Math.floor(Math.random() * cab.length)];
-            const tile = BOARD[id];
+            const tile = T(room, id);
             const before = room.tiles[id].houses || 0;
             room.tiles[id].owner = player.id;
             room.tiles[id].houses = 0;
@@ -1734,7 +1806,7 @@ io.on('connection', (socket) => {
     if (!room || !player) return;
     const pu = room.pendingUpgrade;
     if (!pu || pu.playerId !== socket.id) return;
-    const tile = BOARD[pu.tileId];
+    const tile = T(room, pu.tileId);
     const st = room.tiles[pu.tileId];
     room.pendingUpgrade = null;
     if (accept) {
@@ -1752,7 +1824,7 @@ io.on('connection', (socket) => {
   socket.on('game:mortgage', ({ tileId } = {}) => {
     const { room, player } = ctx(socket);
     if (!room || !player) return;
-    const tile = BOARD[tileId];
+    const tile = T(room, tileId);
     const st = room.tiles[tileId];
     if (!tile || !isOwnable(tile) || st.owner !== player.id) return fail(socket, '这不是你的地产');
     if (st.mortgaged) return fail(socket, '已经抵押过了');
@@ -1776,7 +1848,7 @@ io.on('connection', (socket) => {
   socket.on('game:redeem', ({ tileId } = {}) => {
     const { room, player } = ctx(socket);
     if (!room || !player) return;
-    const tile = BOARD[tileId];
+    const tile = T(room, tileId);
     const st = room.tiles[tileId];
     if (!tile || !isOwnable(tile) || st.owner !== player.id) return fail(socket, '这不是你的地产');
     if (!st.mortgaged) return fail(socket, '这块地产没有抵押');
@@ -1812,7 +1884,7 @@ io.on('connection', (socket) => {
     const clean = (ids, ownerId) =>
       (Array.isArray(ids) ? ids : []).filter((id) => {
         const st = room.tiles[id];
-        const tile = BOARD[id];
+        const tile = T(room, id);
         return (
           tile &&
           isOwnable(tile) &&
@@ -1998,6 +2070,12 @@ setInterval(() => {
 function startGame(room) {
   clearAdvanceTimer(room);
   room.started = true;
+  /* 【v17】按本局实际人数生成棋盘：人少 → 格子少 */
+  room.board = boardForPlayers(room.players.length);
+  room._gt = null;
+  room._gtKey = 0;
+  room.lastEvent = null;
+  room.events = [];
   room.players.forEach((p) => {
     p.money = RULES.startMoney;
     p.pos = 0;
@@ -2012,7 +2090,7 @@ function startGame(room) {
     p.skipTurns = 0;
     p.bankrupt = false;
   });
-  room.tiles = BOARD.map((t) => (isOwnable(t) ? { owner: null, houses: 0, mortgaged: false } : null));
+  room.tiles = boardOf(room).map((t) => (isOwnable(t) ? { owner: null, houses: 0, mortgaged: false } : null));
   room.turn = 0;
   room.rounds = 0; // 通胀重置
   room.phase = 'awaitRoll';
