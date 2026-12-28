@@ -144,7 +144,7 @@ const BOARD_SPEC = [
   /* 34 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
   /* 35 */{ type: 'property', group: 'lover', name: 'The Archer', short: 'The Archer', price: 300 },
   /* 36 */{ type: 'special', kind: 'carddraw', name: '灵感抽取点', short: '抽卡点', icon: '🎴' },
-  /* 37 */{ type: 'property', group: 'lover', name: 'You Need to Calm Down', short: 'You Need to Calm Down', price: 310 },
+  /* 37 */{ type: 'special', kind: 'shop', name: '周边商店', short: '商店', icon: '🛍️' }, // 【v16】第二处道具商店（与 31 号在底排左右对称）
   /* 38 */{ type: 'property', group: 'midnights', name: 'Karma', short: 'Karma', price: 320 },
   /* 39 */{ type: 'property', group: 'midnights', name: 'Anti-Hero', short: 'Anti-Hero', price: 330 },
 ];
@@ -858,7 +858,7 @@ function resolveTile(room, player) {
         kind: 'land',
         tileName: tile.name,
         price: askPrice,
-        text: `${tile.name} 暂无主人，可以买下它`,
+        text: `${player.name} 停在《${tile.name}》（${'$'}${askPrice} 待售），可以买下它`,
       });
       return;
     }
@@ -874,18 +874,18 @@ function resolveTile(room, player) {
           kind: 'upgradePrompt',
           tileName: tile.name,
           amount: chk.cost,
-          text: `回到自己的《${tile.name}》，可以盖房`,
+          text: `${player.name} 回到自己的《${tile.name}》，可以盖房（升级 $${chk.cost}）`,
         };
         pushLog(room, `${player.name} 回到《${tile.name}》，可选择升级（$${chk.cost}）`);
         return;
       }
       room.lastEvent.kind = 'own';
-      room.lastEvent.text = `回到自己的《${tile.name}》` + (chk.reason ? `，${chk.reason}` : '');
+      room.lastEvent.text = `${player.name} 回到自己的《${tile.name}》` + (chk.reason ? `：${chk.reason}` : '：本回合不升级');
       return;
     }
     if (st.mortgaged) {
       room.lastEvent.kind = 'mortgaged';
-      room.lastEvent.text = `${tile.name} 正在抵押中，本次不收租`;
+      room.lastEvent.text = `${player.name} 停在《${tile.name}》（已抵押），本次不收租`;
       pushLog(room, `${tile.name} 已抵押，${player.name} 无需付租`);
       return;
     }
@@ -925,7 +925,7 @@ function resolveTile(room, player) {
       toId: owner.id,
       toName: owner.name,
       toColor: owner.color,
-      text: `支付租金 $${rent} 给 ${owner.name}`,
+      text: `${player.name} 停在《${tile.name}》，向 ${owner.name} 支付租金 $${rent}`,
     });
     pay(room, player, rent, owner);
     return;
@@ -943,16 +943,18 @@ function resolveTile(room, player) {
   }
 
   if (tile.type === 'gotojail') {
-    /* 【v15】普通停留在「下台」格不再触发入狱：只有连续三次对子 / 指定卡牌才会进后台 */
+    /* 【v16】走到「下台」格 = 正常入狱：罚款 $200 + 暂停一回合 */
     room.lastEvent = {
       tileId: tile.id,
       at: Date.now(),
-      kind: 'gotojailSafe',
+      kind: 'gotojail',
       tileName: tile.name,
-      text: '下台格：本格不再触发入狱',
+      amount: RULES.jailFine,
+      text: `${player.name} 走进下台格，被送进后台：罚款 $${RULES.jailFine}，暂停一回合`,
     };
-    pushLog(room, `🪩 ${player.name} 停在下台格，本格不再触发入狱`);
-    pushEvent(room, `🪩 ${player.name} 停在下台格（本格不再触发入狱）`, 'info');
+    pushLog(room, `🪩 ${player.name} 走到「下台」，被送进后台（罚款 $${RULES.jailFine}，暂停一回合）`);
+    pushEvent(room, `👮 ${player.name} 走到「下台」→ 进入后台：罚款 $${RULES.jailFine}，暂停一回合`, 'jail');
+    sendToJail(room, player);
     return;
   }
 
@@ -966,13 +968,13 @@ function resolveTile(room, player) {
 
   if (tile.type === 'parking') {
     room.lastEvent.kind = 'parking';
-    room.lastEvent.text = 'Soundcheck 休息室：这一格什么也不会发生';
+    room.lastEvent.text = `${player.name} 在 Soundcheck 休息室原地休息，什么也不会发生`;
     return;
   }
 
   if (tile.type === 'jail') {
     room.lastEvent.kind = 'visit';
-    room.lastEvent.text = '只是路过后台，探个班';
+    room.lastEvent.text = `${player.name} 只是在后台探个班，没有入狱`;
   }
 }
 
@@ -986,7 +988,7 @@ function specialEffect(room, player, tile) {
     moveTo(room, player, target, false);
     const dest = BOARD[target];
     pushLog(room, `🌀 ${player.name} 被随机传送到《${dest.name}》`);
-    Object.assign(ev, { tileId: target, icon: '🌀', teleport: true, text: `随机传送站：传送到《${dest.name}》，并结算该格` });
+    Object.assign(ev, { tileId: target, icon: '🌀', teleport: true, text: `${player.name} 踩到随机传送站，被传送到《${dest.name}》并结算该格` });
     room.lastEvent = ev;
     if ((room._tileDepth || 0) >= 2) return; // 防止连续传送死循环
     room._tileDepth = (room._tileDepth || 0) + 1;
@@ -1007,7 +1009,7 @@ function specialEffect(room, player, tile) {
     pushLog(room, `🪑 ${player.name} 在休息驿站歇一场，下一回合跳过掷骰`);
     room.lastEvent = Object.assign(ev, {
       icon: '🪑',
-      text: '休息驿站：本回合结束，下一回合跳过掷骰',
+      text: `${player.name} 在休息驿站歇一场：本回合结束，下一回合跳过掷骰`,
     });
     return;
   }
@@ -1019,8 +1021,8 @@ function specialEffect(room, player, tile) {
     room.lastEvent = Object.assign(ev, {
       icon: '🛡️',
       text: player.shield > before
-        ? `保护结界：获得 1 次免单护盾（现有 ${player.shield} 次）`
-        : `保护结界：护盾已满 ${RULES.shieldMax} 次`,
+        ? `${player.name} 踩到保护结界：获得 1 次免单护盾（现有 ${player.shield} 次）`
+        : `${player.name} 踩到保护结界，但护盾已满 ${RULES.shieldMax} 次`,
     });
     return;
   }
@@ -1032,7 +1034,7 @@ function specialEffect(room, player, tile) {
     room.lastEvent = Object.assign(ev, {
       kind: 'stationPrompt',
       icon: '🏛️',
-      text: '房产交易站：$' + scaled(room, RULES.stationBuyPrice) + ' 买闲置地 / $' + scaled(room, RULES.stationSnatchPrice) + ' 抢他人地',
+      text: `${player.name} 停在房产交易站：$${scaled(room, RULES.stationBuyPrice)} 买闲置地 / $${scaled(room, RULES.stationSnatchPrice)} 抢他人地`,
     });
     return;
   }
@@ -1050,7 +1052,7 @@ function specialEffect(room, player, tile) {
     room.lastEvent = Object.assign(ev, {
       kind: 'shopGet',
       icon: iconOf[got],
-      text: `周边商店：免费获得「${nameOf[got]}」，现有 ${player.items[got]} 个`,
+      text: `${player.name} 在周边商店免费获得「${nameOf[got]}」，现有 ${player.items[got]} 个`,
     });
     return;
   }

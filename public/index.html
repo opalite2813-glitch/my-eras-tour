@@ -460,9 +460,11 @@ input:focus{border-color:var(--pink)}
 .token.active{box-shadow:0 0 0 2px rgba(255,255,255,.55),0 2px 10px rgba(0,0,0,.6)}
 /* 【v15】棋子旁的小箭头：直观显示本局行进方向（↺ 逆时针 / ↻ 顺时针） */
 .token .dir{
-  position:absolute;top:-.42em;right:-.42em;
-  font-size:.66em;line-height:1;font-weight:900;
+  position:absolute;top:-.34em;right:-.34em;
+  font-size:.58em;line-height:1;font-weight:900;
   color:#fff;text-shadow:0 0 3px #000,0 1px 3px #000;
+  transform-origin:50% 50%;
+  transition:transform .12s linear;
   pointer-events:none;
 }
 .token .dir.hide{display:none}
@@ -1627,7 +1629,8 @@ function maybePlayCard(room) {
   const c = App._pendingCard || (room && room.lastCard);
   if (!c || !c.at) return;
   if (c.at === App._lastCardAt) return;
-  if (!fxGateOpen()) { scheduleFxRetry(); return; }
+  /* 【v16】必须等棋子完全停在目标格，才播翻牌动画 */
+  if (!tokensSettled() || !fxGateOpen()) { scheduleFxRetry(); return; }
   App._lastCardAt = c.at;
   if (App._pendingCard && App._pendingCard.at === c.at) App._pendingCard = null;
   playCardAnim(c);
@@ -1974,7 +1977,8 @@ function showFx(room) {
       text = '💸 ' + e.fromName + ' 向 ' + e.toName + ' 支付租金 ' + money(e.amount) + '（' + tier + '）';
     }
   } else if (e.kind === 'land') {
-    text = '🎤 抵达《' + e.tileName + '》· ' + money(e.price) + ' 待售';
+    /* 【v16】服务端文案已带「谁 + 结果」，直接用，避免只报地块不报人 */
+    text = e.text || ('🎤 抵达《' + e.tileName + '》· ' + money(e.price) + ' 待售');
   } else if (e.kind === 'card') {
     /* 【v15】卡面动画只给抽卡者本人（走 card:mine），这里只出「谁抽到什么、发生了什么」的全局横幅 */
     text = e.publicText || e.text || '';
@@ -1997,12 +2001,15 @@ function showFx(room) {
     text = (e.kind === 'demo' ? '🔨 ' : e.kind === 'rob' ? '🪝 ' : e.kind === 'step' ? '🎯 ' : '🏛️ ') + e.text;
     cls = 'gain';
   } else if (e.kind === 'upgradePrompt') {
-    text = '🏗️ ' + e.text + ' ｜ ' + money(e.amount || 0);
+    text = '🏗️ ' + (e.text || '') + ' ｜ ' + money(e.amount || 0);
   } else if (e.kind === 'go') {
     text = '🎉 停在开场，额外领取 ' + money(e.amount);
     cls = 'gain';
   } else if (e.kind === 'mortgaged') {
     text = '🏦 ' + e.text;
+  } else if (e.text) {
+    /* 【v16】兜底：任何事件都必须有「主体 + 结果」的播报，不允许静默 */
+    text = e.text;
   }
 
   if (text) pushFx(text, cls);
@@ -2286,11 +2293,25 @@ function placeToken(el, pos, idx) {
 
 const STEP_MS = 110;                 /* 棋子每走一格的耗时（毫秒） */
 
-/* 【v15】棋子内容 = 玩家编号 + 行进方向小箭头（↺ 逆时针 / ↻ 顺时针，首次掷骰前隐藏） */
-function paintToken(el, p, idx) {
+/* 【v16】棋子朝向：只用**一个箭头**，靠箭头指向表示前进方向（不区分正反问号）
+ *  取「当前格 → 下一格」的网格位移，换算成角度：箭头默认朝上（▲），旋转到实际行进方向。 */
+function tokenHeading(p) {
   const dir = p.dir || 0;
+  if (!dir) return null;
+  const len = POS.length;
+  const cur = POS[((p.pos % len) + len) % len];
+  const nxt = POS[(((p.pos + dir) % len) + len) % len];
+  const dy = nxt[0] - cur[0];
+  const dx = nxt[1] - cur[1];
+  if (!dx && !dy) return null;
+  return Math.round((Math.atan2(dx, -dy) * 180) / Math.PI);
+}
+
+function paintToken(el, p, idx) {
+  const ang = tokenHeading(p);
   el.innerHTML = '<span class="tnum">' + (p.token || idx + 1) + '</span>' +
-    '<span class="dir' + (dir ? '' : ' hide') + '">' + (dir < 0 ? '↻' : '↺') + '</span>';
+    '<span class="dir' + (ang == null ? ' hide' : '') + '"' +
+    (ang == null ? '' : ' style="transform:rotate(' + ang + 'deg)"') + '>▲</span>';
 }
 
 function renderTokens(instant) {
@@ -2350,6 +2371,7 @@ function renderTokens(instant) {
         return;
       }
       el._animating = true;
+      el._animStart = Date.now();
       App._animCount = (App._animCount || 0) + 1;
       let i = 0;
       const tick = () => {
@@ -3410,7 +3432,25 @@ function startRollSequence(room) {
 }
 
 /* ---------- 弹窗 / 横幅的统一门控 ---------- */
+/* 【v16】所有棋子是否都已「走到并停在」目标格：用它是事件时序的总闸门 */
+function tokensSettled() {
+  const room = App.room;
+  if (!room) return true;
+  return room.players.every((p) => {
+    const el = tokenEls[p.id];
+    if (!el) return true;
+    /* 看门狗：后台标签页定时器被节流时，别让闸门永久卡死 */
+    if (el._animating && Date.now() - (el._animStart || 0) > 9000) {
+      el._animating = false;
+      el._pos = p.pos;
+      placeToken(el, p.pos, room.players.indexOf(p));
+    }
+    return !el._animating && el._pos === p.pos;
+  });
+}
+
 function fxGateOpen() {
+  if (!tokensSettled()) return false;                             /* 【v16】棋子还没走完，事件一律后置 */
   if (App._moveHold) return false;                                /* 还没开始走 */
   if (App._numShowing) return false;                              /* 涂鸦点数还在屏幕中央 */
   if (App._animCount > 0) return false;                           /* 还在走格 */
