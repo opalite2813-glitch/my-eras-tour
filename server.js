@@ -21,7 +21,7 @@ const PORT = process.env.PORT || 3000;
  * ============================================================ */
 const RULES = {
   startMoney: 1800, // 开局资金
-  passGoBonus: 250, // 经过起点（Eras Tour 开场）奖励
+  passGoBonus: 0, // 【v18】经过 / 停留起点不再发钱（禁止无理由自动加资金）
   maxPlayers: 4, // 单房间玩家上限
   minPlayers: 2, // 最少几人可开局
   mortgageInterest: 0.12, // 赎回利息（12%）
@@ -830,11 +830,9 @@ function endTurnAuto(room) {
 /* ---------------------------- 移动与落格 ---------------------------- */
 
 function moveTo(room, player, target, collectGo) {
-  const from = player.pos;
-  if (collectGo && target < from) {
-    player.money += RULES.passGoBonus;
-    pushLog(room, `${player.name} 经过 Eras Tour 开场，领到 $${RULES.passGoBonus}`);
-  }
+  /* 【v18】经过开场不再发钱：资金只由「租金 / 卡牌 / 罚款 / 交易」等真实事件改变，
+     collectGo 参数保留只是为了兼容旧调用，行为已不再加钱。 */
+  void collectGo;
   player.pos = target;
   return target;
 }
@@ -844,14 +842,7 @@ function moveBy(room, player, steps) {
   const len = boardLen(room);
   let target = (from + steps) % len;
   if (target < 0) target += len;
-  if (steps > 0 && from + steps >= len) {
-    player.money += RULES.passGoBonus;
-    pushLog(room, `${player.name} 经过 Eras Tour 开场，领到 $${RULES.passGoBonus}`);
-  }
-  if (steps < 0 && from + steps < 0) {
-    player.money += RULES.passGoBonus;
-    pushLog(room, `${player.name} 经过 Eras Tour 开场，领到 $${RULES.passGoBonus}`);
-  }
+  /* 【v18】只是走路：经过开场/任何格子都不会凭空加钱 */
   player.pos = target;
   return target;
 }
@@ -882,8 +873,8 @@ function sendToJail(room, player, opts = {}) {
   player.jailDoubles = 0;
   player.skipTurns = Math.max(player.skipTurns || 0, RULES.jailSkipTurns);
   player.doubleStreak = 0;
-  /* 【v15】进后台统一罚款 $200 */
-  const fine = RULES.jailFine;
+  /* 【v15】进后台统一罚款；【v18】罚款属于惩罚力度，随通胀上调 */
+  const fine = scaled(room, RULES.jailFine);
   /* 【v17】必须写明入狱原因：三连对子 / 抽到厄运卡 / 踩到下台地块 */
   let why = JAIL_REASON_TEXT[opts.reason] || JAIL_REASON_TEXT.other;
   if (opts.reason === 'card' && opts.cardTitle) why = `抽到厄运卡「${opts.cardTitle}」`;
@@ -1036,10 +1027,11 @@ function resolveTile(room, player) {
   }
 
   if (tile.type === 'go') {
-    player.money += RULES.passGoBonus;
+    /* 【v18】停在开场不再发钱，只是一句播报 */
     room.lastEvent.kind = 'go';
-    room.lastEvent.amount = RULES.passGoBonus;
-    pushLog(room, `${player.name} 停在起点，额外领到 $${RULES.passGoBonus}`);
+    room.lastEvent.amount = 0;
+    room.lastEvent.text = `${player.name} 停在开场（Eras Tour 开场不发资金）`;
+    pushLog(room, `${player.name} 停在开场，原地休整（不加钱）`);
     return;
   }
 
@@ -1164,14 +1156,15 @@ function offerRob(room, player) {
 /** 【v15】把卡牌效果翻译成「带具体金额」的人话，卡面与公屏共用 */
 function cardEffectText(room, card) {
   const e = card.effect;
-  const amt = (v) => `$${scaled(room, v)}`;
+  const amtIn = (v) => `$${Math.abs(v)}`;              // 【v18】收入固定面额
+  const amtOut = (v) => `$${scaled(room, v)}`;          // 【v18】罚款随通胀
   switch (e.type) {
     case 'money':
-      return (e.amount >= 0 ? `获得 ${amt(Math.abs(e.amount))}` : `扣除 ${amt(Math.abs(e.amount))}`);
+      return (e.amount >= 0 ? `获得 ${amtIn(e.amount)}` : `扣除 ${amtOut(Math.abs(e.amount))}`);
     case 'collectAll':
-      return `每位对手各付你 ${amt(e.amount)}`;
+      return `每位对手各付你 ${amtIn(e.amount)}`;
     case 'payAll':
-      return `你需付给每位对手 ${amt(e.amount)}`;
+      return `你需付给每位对手 ${amtOut(e.amount)}`;
     case 'jail':
       return `被送进后台：罚款 $${RULES.jailFine}，暂停一回合`;
     case 'jailCard':
@@ -1202,9 +1195,12 @@ function drawCard(room, player, deck) {
   // 计算这次卡牌对玩家的实际金额影响（缩放后），用于前端展示
   let delta = 0;
   let shownAmount = 0;
-  if (e.type === 'money') { shownAmount = scaled(room, Math.abs(e.amount)); delta = e.amount >= 0 ? shownAmount : -shownAmount; }
-  else if (e.type === 'collectAll') shownAmount = scaled(room, e.amount);
-  else if (e.type === 'payAll') shownAmount = scaled(room, e.amount);
+  /* 【v18】通胀只作用于「支出侧」（罚款/惩罚），玩家拿到的现金是固定面额，不随通胀上涨 */
+  if (e.type === 'money') {
+    shownAmount = e.amount >= 0 ? Math.abs(e.amount) : scaled(room, Math.abs(e.amount));
+    delta = e.amount >= 0 ? shownAmount : -shownAmount;
+  } else if (e.type === 'collectAll') shownAmount = e.amount;          // 收入：固定
+  else if (e.type === 'payAll') shownAmount = scaled(room, e.amount);  // 罚款：随通胀
 
   /* 【v15】卡面私有化：只有抽卡者本人收到 card:mine（含翻牌动画），
      其他人只收到一条带具体金额的全局事件横幅 */
@@ -1271,7 +1267,7 @@ function drawCard(room, player, deck) {
     return;
   }
   if (e.type === 'collectAll') {
-    const amt = scaled(room, e.amount);
+    const amt = e.amount;   /* 【v18】收入不随通胀 */
     room.players.forEach((p) => {
       if (p.id === player.id || p.bankrupt) return;
       if (p.money >= amt) { p.money -= amt; player.money += amt; }

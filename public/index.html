@@ -2093,7 +2093,7 @@ function showFx(room) {
   } else if (e.kind === 'upgradePrompt') {
     text = '🏗️ ' + (e.text || '') + ' ｜ ' + money(e.amount || 0);
   } else if (e.kind === 'go') {
-    text = '🎉 停在开场，额外领取 ' + money(e.amount);
+    text = e.text || '🎉 停在开场（不发资金）';
     cls = 'gain';
   } else if (e.kind === 'mortgaged') {
     text = '🏦 ' + e.text;
@@ -3148,7 +3148,7 @@ function showTileInfo(i) {
     html += '<div class="sub">' + (t.deck === 'unluck' ? '厄运卡堆' : '好运卡堆') +
       '：抽一张卡，可能加钱、扣钱、移动、被送进「后台等候」或获得免狱卡。</div>';
   } else if (t.type === 'go') {
-    html += '<div class="sub">每次经过或停留，领取 ' + money(px(App.cfg.rules.passGoBonus)) + '。</div>';
+    html += '<div class="sub">经过或停留在开场都<b>不再发放资金</b>：手头现金只由卡牌、租金、交易与罚款改变。</div>';
   } else if (t.type === 'jail') {
     html += '<div class="sub">下台 = 暂停一回合：被送进后台后，下一次轮到自己时直接跳过，之后自动重新上台，不扣钱。</div>';
   } else if (t.type === 'parking') {
