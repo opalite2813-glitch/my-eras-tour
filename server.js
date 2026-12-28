@@ -66,22 +66,30 @@ const LEVEL_LABEL = ['音符', '磁带', 'CD', '黑胶唱片'];
 /* ============================================================
  * 【可修改区 2】专辑（地产分组）
  * ============================================================ */
-const GROUPS = {
-  /* 【v10】6 张专辑 × 3 首歌 = 18 块住宅；整块纯色填充、相邻色明显不同 */
-  fearless: { label: 'Fearless', color: '#ffbe0b' },
-  red: { label: 'Red', color: '#e63946' },
-  n1989: { label: '1989', color: '#fb8500' },
-  reputation: { label: 'reputation', color: '#b5179e' },
-  lover: { label: 'Lover', color: '#ff8fa3' },
-  midnights: { label: 'Midnights', color: '#7f5539' },
+/* 【v11】全局只允许两种填色：浅奶黄（功能/角/抽卡）与柔炭灰（可购买住宅） */
+const PALETTE = {
+  cream: '#f6e8c3',      // 浅奶黄
+  charcoal: '#4a4a50',   // 柔炭灰
+  onCream: '#26262b',    // 奶黄底上的字色
+  onCharcoal: '#f6e8c3', // 炭灰底上的字色
+};
 
-  /* 【v10】6 类功能地块：不可购买、踩到直接触发 */
-  portal: { label: '随机传送站', color: '#00b4d8' },
-  carddraw: { label: '灵感抽取点', color: '#9b5de5' },
-  rest: { label: '休息驿站', color: '#90be6d' },
-  shield: { label: '保护结界', color: '#06d6a0' },
-  station: { label: '房产交易站', color: '#d4a373' },
-  shop: { label: '周边商店', color: '#ef476f' },
+const GROUPS = {
+  /* 【v11】只保留专辑名，地块颜色统一由 PALETTE 决定（全局仅两种纯色） */
+  fearless: { label: 'Fearless' },
+  red: { label: 'Red' },
+  n1989: { label: '1989' },
+  reputation: { label: 'reputation' },
+  lover: { label: 'Lover' },
+  midnights: { label: 'Midnights' },
+
+  /* 6 类功能地块：不可购买、踩到直接触发 */
+  portal: { label: '随机传送站' },
+  carddraw: { label: '灵感抽取点' },
+  rest: { label: '休息驿站' },
+  shield: { label: '保护结界' },
+  station: { label: '房产交易站' },
+  shop: { label: '周边商店' },
 };
 
 /* ============================================================
@@ -91,45 +99,52 @@ const GROUPS = {
  * 地产价格 price 直接改数字即可（租金、升级费、抵押额会自动按系数算）
  * ============================================================ */
 const BOARD_SPEC = [
-  /* 【v10】32 格 = 9×9 外圈（4 角 + 每边 7 格）
-     · 上下两条边的中间 3 格向棋盘中心内凹一格，靠内凹让出空间多塞进 4 块地产
-     · 18 块普通住宅（6 张专辑 × 3 首）+ 4 张抽卡格 + 6 类功能地块 + 4 个角
-     · 功能地块 v10 起不可购买，踩到直接触发效果 */
-  /* 0 */{ type: 'go', name: 'Eras Tour 开场', short: '开场' },
-  /* 1 */{ type: 'property', group: 'red', name: 'I Knew You Were Trouble', short: 'Trouble', price: 130 },
-  /* 2 */{ type: 'property', group: 'red', name: 'All Too Well', short: 'All Too Well', price: 130 },
-  /* 3 */{ type: 'special', kind: 'portal', name: '随机传送站', short: '传送站', icon: '🌀' },
-  /* 4 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
-  /* 5 */{ type: 'property', group: 'red', name: 'We Are Never Ever Getting Back Together', short: 'Never Ever', price: 140 },
-  /* 6 */{ type: 'property', group: 'n1989', name: 'Blank Space', short: 'Blank Space', price: 150 },
-  /* 7 */{ type: 'property', group: 'n1989', name: 'Style', short: 'Style', price: 150 },
-  /* 8 */{ type: 'jail', name: '后台等候', short: '后台' },
-
-  /* 9 */{ type: 'property', group: 'n1989', name: 'Shake It Off', short: 'Shake It Off', price: 160 },
-  /* 10 */{ type: 'special', kind: 'shield', name: '保护结界', short: '结界', icon: '🛡️' },
-  /* 11 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
-  /* 12 */{ type: 'property', group: 'reputation', name: 'Look What You Made Me Do', short: 'LWYMMD', price: 180 },
-  /* 13 */{ type: 'property', group: 'reputation', name: 'Delicate', short: 'Delicate', price: 180 },
-  /* 14 */{ type: 'special', kind: 'shop', name: '周边商店', short: '商店', icon: '🛍️' },
-  /* 15 */{ type: 'property', group: 'reputation', name: 'Getaway Car', short: 'Getaway Car', price: 190 },
-  /* 16 */{ type: 'parking', name: 'Soundcheck 休息室', short: '休息室' },
-
-  /* 17 */{ type: 'property', group: 'lover', name: 'Cruel Summer', short: 'Cruel Summer', price: 210 },
-  /* 18 */{ type: 'property', group: 'lover', name: 'Lover', short: 'Lover', price: 210 },
-  /* 19 */{ type: 'special', kind: 'station', name: '房产交易站', short: '交易站', icon: '🏛️' },
-  /* 20 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
-  /* 21 */{ type: 'property', group: 'lover', name: 'The Archer', short: 'The Archer', price: 220 },
-  /* 22 */{ type: 'special', kind: 'rest', name: '休息驿站', short: '休息站', icon: '🪑' },
-  /* 23 */{ type: 'property', group: 'midnights', name: 'Anti-Hero', short: 'Anti-Hero', price: 240 },
-  /* 24 */{ type: 'gotojail', name: '被请下台', short: '下台' },
-
-  /* 25 */{ type: 'property', group: 'midnights', name: 'Lavender Haze', short: 'Lavender Haze', price: 240 },
-  /* 26 */{ type: 'property', group: 'midnights', name: 'Karma', short: 'Karma', price: 250 },
-  /* 27 */{ type: 'special', kind: 'carddraw', name: '灵感抽取点', short: '抽卡点', icon: '🎴' },
-  /* 28 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
-  /* 29 */{ type: 'property', group: 'fearless', name: 'Love Story', short: 'Love Story', price: 100 },
-  /* 30 */{ type: 'property', group: 'fearless', name: 'You Belong With Me', short: 'YBWM', price: 100 },
-  /* 31 */{ type: 'property', group: 'fearless', name: 'Fifteen', short: 'Fifteen', price: 110 },
+  /* 【v13】40 格「台阶棋盘」：左右竖列笔直，上下横排内外两层对称
+     · 顶/底横排：第 1、2 格在外侧基准线 → 缩进两格（第 2 行/第 8 行的单格做台阶侧边）
+       → 内缩段一直走到倒数第 3 格 → 最后 2 格回到外侧基准线
+     · 台阶侧边用地块补齐，全盘无缝；中央对局区 = 第 4~6 行 × 第 2~8 列
+     · 24 块普通住宅 + 6 类功能地块 + 6 张抽卡格 + 4 个角 = 40 格 */
+  /*  0 */{ type: 'go', name: 'Eras Tour 开场', short: '开场' },
+  /*  1 */{ type: 'property', group: 'fearless', name: 'Love Story', short: 'Love Story', price: 100 },
+  /*  2 */{ type: 'property', group: 'fearless', name: 'You Belong With Me', short: 'You Belong With Me', price: 110 },
+  /*  3 */{ type: 'special', kind: 'station', name: '房产交易站', short: '交易站', icon: '🏛️' },
+  /*  4 */{ type: 'property', group: 'fearless', name: 'Fifteen', short: 'Fifteen', price: 120 },
+  /*  5 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
+  /*  6 */{ type: 'property', group: 'fearless', name: 'White Horse', short: 'White Horse', price: 130 },
+  /*  7 */{ type: 'property', group: 'red', name: '22', short: '22', price: 140 },
+  /*  8 */{ type: 'gotojail', name: '被请下台', short: '下台' },
+  /*  9 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
+  /* 【v14】上排台阶移到第 3 列：All Too Well 前移到 row1col7、I Knew/传送站 各左移一格 */
+  /* 10 */{ type: 'property', group: 'red', name: 'All Too Well', short: 'All Too Well', price: 160 },
+  /* 11 */{ type: 'property', group: 'red', name: 'I Knew You Were Trouble', short: 'I Knew You Were Trouble', price: 150 },
+  /* 12 */{ type: 'special', kind: 'portal', name: '随机传送站', short: '传送站', icon: '🌀' },
+  /* 13 */{ type: 'property', group: 'red', name: 'We Are Never Ever Getting Back Together', short: 'We Are Never Ever Getting Back Together', price: 170 },
+  /* 14 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
+  /* 15 */{ type: 'special', kind: 'rest', name: '休息驿站', short: '休息站', icon: '🪑' },
+  /* 16 */{ type: 'property', group: 'n1989', name: 'Style', short: 'Style', price: 190 },
+  /* 17 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
+  /* 18 */{ type: 'property', group: 'n1989', name: 'Blank Space', short: 'Blank Space', price: 180 },
+  /* 19 */{ type: 'property', group: 'n1989', name: 'Shake It Off', short: 'Shake It Off', price: 200 },
+  /* 20 */{ type: 'parking', name: 'Soundcheck 休息室', short: '休息室' },
+  /* 21 */{ type: 'property', group: 'n1989', name: 'Bad Blood', short: 'Bad Blood', price: 210 },
+  /* 22 */{ type: 'special', kind: 'shield', name: '保护结界', short: '结界', icon: '🛡️' },
+  /* 23 */{ type: 'property', group: 'n1989', name: 'Wildest Dreams', short: 'Wildest Dreams', price: 220 },
+  /* 24 */{ type: 'property', group: 'reputation', name: 'Delicate', short: 'Delicate', price: 230 },
+  /* 25 */{ type: 'unluck', name: '厄运卡 · Bad Luck', short: '厄运卡' },
+  /* 26 */{ type: 'property', group: 'reputation', name: 'Look What You Made Me Do', short: 'Look What You Made Me Do', price: 240 },
+  /* 27 */{ type: 'property', group: 'reputation', name: 'Getaway Car', short: 'Getaway Car', price: 250 },
+  /* 28 */{ type: 'jail', name: '后台等候', short: '后台' },
+  /* 29 */{ type: 'property', group: 'reputation', name: 'End Game', short: 'End Game', price: 260 },
+  /* 30 */{ type: 'property', group: 'reputation', name: 'I Did Something Bad', short: 'I Did Something Bad', price: 270 },
+  /* 31 */{ type: 'special', kind: 'shop', name: '周边商店', short: '商店', icon: '🛍️' },
+  /* 32 */{ type: 'property', group: 'lover', name: 'Cruel Summer', short: 'Cruel Summer', price: 280 },
+  /* 33 */{ type: 'property', group: 'lover', name: 'Lover', short: 'Lover', price: 290 },
+  /* 34 */{ type: 'luck', name: '好运卡 · Lucky Draw', short: '好运卡' },
+  /* 35 */{ type: 'property', group: 'lover', name: 'The Archer', short: 'The Archer', price: 300 },
+  /* 36 */{ type: 'special', kind: 'carddraw', name: '灵感抽取点', short: '抽卡点', icon: '🎴' },
+  /* 37 */{ type: 'property', group: 'lover', name: 'You Need to Calm Down', short: 'You Need to Calm Down', price: 310 },
+  /* 38 */{ type: 'property', group: 'midnights', name: 'Karma', short: 'Karma', price: 320 },
+  /* 39 */{ type: 'property', group: 'midnights', name: 'Anti-Hero', short: 'Anti-Hero', price: 330 },
 ];
 
 /* 【可修改区 3-b】功能型地产的特殊机制说明（价格在上面 BOARD_SPEC 里改）
@@ -228,7 +243,9 @@ function buildBoard() {
         ...spec,
         group: 'fn_' + spec.kind,
         groupLabel: palette.label || '功能地块',
-        color: palette.color || '#b07cff',
+        fill: 'cream',
+        color: PALETTE.cream,
+        ink: PALETTE.onCream,
         rent: null,
         houseCost: 0,
         upgradeable: false,
@@ -240,15 +257,11 @@ function buildBoard() {
     }
     if (spec.type === 'luck' || spec.type === 'unluck') {
       // 抽卡格：带上所属牌堆，前端按 deck 决定洗牌/翻牌颜色
-      return { id, ...spec, deck: spec.type, type: 'event', color: spec.type === 'luck' ? '#ffd166' : '#b07cff' };
+      return { id, ...spec, deck: spec.type, type: 'event', fill: 'cream', color: PALETTE.cream, ink: PALETTE.onCream };
     }
     if (spec.type !== 'property') {
       /* 角 / 抽卡格也统一铺一块纯色（整块填充，不用渐变） */
-      const cornerColor = {
-        go: '#ffd166', jail: '#a37b5c', parking: '#f2cc8f', gotojail: '#e76f51',
-        luck: '#ffd166', unluck: '#9b5de5',
-      };
-      return { id, ...spec, color: spec.color || cornerColor[spec.type] || '#8a7bb8' };
+      return { id, ...spec, fill: 'cream', color: PALETTE.cream, ink: PALETTE.onCream };
     }
     const price = spec.price;
     const rent = RULES.rentFactors.map((f) => Math.round((price * f) / 5) * 5);
@@ -256,7 +269,9 @@ function buildBoard() {
       id,
       ...spec,
       groupLabel: GROUPS[spec.group].label,
-      color: GROUPS[spec.group].color,
+      fill: 'charcoal',
+      color: PALETTE.charcoal,
+      ink: PALETTE.onCharcoal,
       rent,
       houseCost: Math.round((price * RULES.houseCostFactor) / 5) * 5,
       mortgageValue: Math.round((price * RULES.mortgageFactor) / 5) * 5,
@@ -353,9 +368,10 @@ function createRoom(hostId, hostName, clientId) {
     doubles: 0,
     tiles: BOARD.map((t) => (isOwnable(t) ? { owner: null, houses: 0, mortgaged: false } : null)),
     log: [],
+    events: [], // 【v11】公屏事件播报
+    eventSeq: 0,
     pendingBuy: null, // { playerId, tileId }
     pendingStation: null, // 【v10】房产交易站：{ playerId, tileId }
-    pendingShop: null, // 【v10】周边商店：{ playerId, tileId }
     pendingDemo: null, // 【v10】拆迁道具询问
     pendingRob: null, // 【v10】掠夺道具询问
     debt: null, // { playerId, amount, creditorId }
@@ -388,6 +404,7 @@ function addPlayer(room, id, name, clientId) {
     items: { step: 0, demo: 0, rob: 0 }, // 【v10】周边商店道具
     forceSteps: 0, // 【v10】被控步道具指定的下一步步数
     skipTurns: 0, // 【v10】休息驿站 / 下台：还要跳过几个回合
+    doubleStreak: 0, // 【v11】连续掷出对子的次数（满 3 次请回台）
     bankrupt: false,
     connected: true,
   };
@@ -398,6 +415,15 @@ function addPlayer(room, id, name, clientId) {
 function pushLog(room, text) {
   room.log.push({ t: Date.now(), text });
   if (room.log.length > 80) room.log.shift();
+}
+
+/* 【v11】全局事件播报：每条带自增 id，前端按 id 增量弹「公屏事件」 */
+function pushEvent(room, text, kind = 'info') {
+  room.eventSeq = (room.eventSeq || 0) + 1;
+  room.events = room.events || [];
+  room.events.push({ id: room.eventSeq, t: Date.now(), kind, text });
+  if (room.events.length > 60) room.events.shift();
+  return room.eventSeq;
 }
 
 function playerOf(room, id) {
@@ -449,6 +475,7 @@ function upgradeTile(room, player, tile, st) {
   st.houses += 1;
   const label = LEVEL_LABEL[st.houses] || `${st.houses} 级`;
   pushLog(room, `${player.name} 把《${tile.name}》升级为${label}，花费 $${chk.cost}`);
+  pushEvent(room, `🏠 ${player.name} 把《${tile.name}》升级到 ${label}（-$${chk.cost}）`, 'upgrade');
   settleDebtIfPossible(room);
   return { ok: true, cost: chk.cost };
 }
@@ -490,6 +517,7 @@ function publicState(room) {
       items: p.items || { step: 0, demo: 0, rob: 0 },
       forceSteps: p.forceSteps || 0,
       skipTurns: p.skipTurns || 0,
+      doubleStreak: p.doubleStreak || 0,
       bankrupt: p.bankrupt,
       connected: p.connected,
       props: tilesOf(room, p.id),
@@ -497,7 +525,6 @@ function publicState(room) {
     pendingBuy: room.pendingBuy,
     pendingUpgrade: room.pendingUpgrade,
     pendingStation: room.pendingStation || null,
-    pendingShop: room.pendingShop || null,
     pendingDemo: room.pendingDemo || null,
     pendingRob: room.pendingRob || null,
     economy: {
@@ -514,6 +541,8 @@ function publicState(room) {
     advanceAt: room.advanceAt || null, // 服务端排定的「下一位」时间戳
     autoAdvanceMs: RULES.autoAdvanceMs,
     log: room.log.slice(-40),
+    events: (room.events || []).slice(-14), // 【v11】公屏事件播报
+    eventSeq: room.eventSeq || 0,
   };
 }
 
@@ -558,6 +587,7 @@ function pay(room, player, amount, creditor) {
   if ((player.shield || 0) > 0) {
     player.shield -= 1;
     pushLog(room, `🛡️ ${player.name} 的保护结界生效，免付 $${amount}`);
+    pushEvent(room, `🛡️ ${player.name} 的保护结界生效，免付 $${amount}`, 'shield');
     return true;
   }
   if (player.money >= amount) {
@@ -617,6 +647,7 @@ function declareBankrupt(room, player, creditor) {
   room.pendingBuy = null;
   room.trade = null;
   pushLog(room, `💀 ${player.name} 破产出局`);
+  pushEvent(room, `💀 ${player.name} 破产出局`, 'bankrupt');
 
   const alive = alivePlayers(room);
   if (alive.length <= 1) {
@@ -636,7 +667,6 @@ function advanceTurn(room) {
   room.pendingBuy = null;
   room.pendingUpgrade = null;
   room.pendingStation = null;
-  room.pendingShop = null;
   room.pendingDemo = null;
   room.pendingRob = null;
   room.debt = null;
@@ -709,7 +739,6 @@ function canAutoAdvance(room) {
     !room.pendingBuy &&
     !room.pendingUpgrade &&
     !room.pendingStation &&
-    !room.pendingShop &&
     !room.pendingDemo &&
     !room.pendingRob &&
     !room.trade
@@ -763,7 +792,7 @@ function moveBy(room, player, steps) {
   return target;
 }
 
-function sendToJail(room, player) {
+function sendToJail(room, player, opts = {}) {
   /* 【v10】下台 = 停止一回合：进后台，下一次轮到自己时直接跳过 */
   player.pos = JAIL_ID;
   player.inJail = true;
@@ -771,6 +800,9 @@ function sendToJail(room, player) {
   player.jailDoubles = 0;
   player.skipTurns = Math.max(player.skipTurns || 0, RULES.jailSkipTurns);
   pushLog(room, `👮 ${player.name} 被请下台，暂停一回合`);
+  if (!opts.keepEvent) {
+    pushEvent(room, `👮 ${player.name} 被请下台，暂停一回合`, 'jail');
+  }
   endTurnAuto(room);
 }
 
@@ -858,6 +890,7 @@ function resolveTile(room, player) {
     }
 
     pushLog(room, `${player.name} 落到 ${tile.name}，向 ${owner.name} 支付租金 $${rent}`);
+    pushEvent(room, `💰 ${player.name} 向 ${owner.name} 支付《${tile.name}》租金 $${rent}`, 'rent');
     Object.assign(room.lastEvent, {
       kind: 'rent',
       tier: st.houses || 0,
@@ -894,6 +927,7 @@ function resolveTile(room, player) {
       text: '被请下台：暂停一回合',
     };
     pushLog(room, `👮 ${player.name} 走到「被请下台」`);
+  pushEvent(room, `🚪 ${player.name} 走到「被请下台」，下台停一回合`, 'jail');
     sendToJail(room, player);
     return;
   }
@@ -980,14 +1014,21 @@ function specialEffect(room, player, tile) {
   }
 
   if (k === 'shop') {
-    room.pendingShop = { playerId: player.id, tileId: tile.id };
-    room.phase = 'awaitShop';
-    pushLog(room, `🛍️ ${player.name} 逛周边商店`);
+    /* 【v11】周边商店：不再付费挑货，踩到直接随机免费获得一件道具 */
+    const pool = ['step', 'demo', 'rob'];
+    const got = pool[Math.floor(Math.random() * pool.length)];
+    const nameOf = { step: '控步道具', demo: '拆迁道具', rob: '掠夺道具' };
+    const iconOf = { step: '🎯', demo: '🔨', rob: '🪝' };
+    player.items = player.items || { step: 0, demo: 0, rob: 0 };
+    player.items[got] += 1;
+    pushLog(room, `🛍️ ${player.name} 在周边商店免费拿到 1 个${nameOf[got]}`);
+    pushEvent(room, `🛍️ ${player.name} 免费获得「${nameOf[got]}」`, 'item');
     room.lastEvent = Object.assign(ev, {
-      kind: 'shopPrompt',
-      icon: '🛍️',
-      text: '周边商店：控步 / 拆迁 / 掠夺 三件道具',
+      kind: 'shopGet',
+      icon: iconOf[got],
+      text: `周边商店：免费获得「${nameOf[got]}」，现有 ${player.items[got]} 个`,
     });
+    return;
   }
 }
 
@@ -1035,6 +1076,7 @@ function drawCard(room, player, deck) {
   else if (e.type === 'payAll') shownAmount = scaled(room, e.amount);
 
   pushLog(room, `🎴 ${player.name} 抽到${useLuck ? '好运卡' : '厄运卡'}：${card.title} — ${card.text}`);
+  pushEvent(room, `🎴 ${player.name} 抽到${useLuck ? '好运卡' : '厄运卡'}「${card.title}」`, 'card');
   /* 【v9】lastCard 独立于 lastEvent：抽到「后退 3 格」这类会移动的卡时，
      后续 resolveTile 会覆盖 lastEvent，前端就看不到洗牌/翻牌动画了 */
   room.lastCard = {
@@ -1137,7 +1179,6 @@ function finishMove(room, player) {
   if (room.pendingUpgrade) { room.phase = 'awaitUpgrade'; return; }
   if (room.pendingDemo) { room.phase = 'awaitDemo'; return; }
   if (room.pendingStation) { room.phase = 'awaitStation'; return; }
-  if (room.pendingShop) { room.phase = 'awaitShop'; return; }
   if (room.pendingRob) { room.phase = 'awaitRob'; return; }
   /* 【v10】掠夺道具：同格有人就先问一句 */
   if (offerRob(room, player)) return;
@@ -1189,17 +1230,29 @@ function doRoll(room, player) {
     player.jailDoubles = 0;
   }
 
-  /* 连续三次对子 → 下台 */
+  /* 【v11】同一个玩家连续三次对子 → 屏幕中央「请回台」→ 下台停一回合 */
   if (isDouble) {
-    room.doubles += 1;
-    if (room.doubles >= 3) {
-      pushLog(room, `${player.name} 连续三次对子，被请下台`);
-      room.doubles = 0;
+    player.doubleStreak = (player.doubleStreak || 0) + 1;
+    if (player.doubleStreak >= 3) {
+      player.doubleStreak = 0;
       room._lastDouble = false;
-      sendToJail(room, player);
+      room.doubles = 0;
+      pushLog(room, `⚠️ ${player.name} 连续三次对子，被请回台`);
+      pushEvent(room, `⚠️ ${player.name} 连掷三次对子，被请回台`, 'recall');
+      room.lastEvent = {
+        kind: 'recall',
+        at: Date.now(),
+        tileId: player.pos,
+        text: `${player.name} 连掷三次对子，请回台`,
+        fromId: player.id,
+        fromName: player.name,
+      };
+      sendToJail(room, player, { keepEvent: true });
       return;
     }
+    pushEvent(room, `🎲 ${player.name} 掷出对子 ${d1}+${d2}（连续 ${player.doubleStreak} 次）`, 'dice');
   } else {
+    player.doubleStreak = 0;
     room.doubles = 0;
   }
 
@@ -1234,7 +1287,7 @@ function rebindPlayerId(room, oldId, newId) {
   }
   if (room.pendingBuy && room.pendingBuy.playerId === oldId) room.pendingBuy.playerId = newId;
   if (room.pendingUpgrade && room.pendingUpgrade.playerId === oldId) room.pendingUpgrade.playerId = newId;
-  ['pendingStation', 'pendingShop', 'pendingDemo', 'pendingRob'].forEach((k) => {
+  ['pendingStation', 'pendingDemo', 'pendingRob'].forEach((k) => {
     if (room[k] && room[k].playerId === oldId) room[k].playerId = newId;
   });
   if (room.winnerId === oldId) room.winnerId = newId;
@@ -1409,6 +1462,7 @@ io.on('connection', (socket) => {
     st.boughtAt = price; // 记录实付价格（动态价格下，资产面板展示更直观）
     room.pendingBuy = null;
     pushLog(room, `${player.name} 用 $${price} 买下《${tile.name}》`);
+    pushEvent(room, `🏷️ ${player.name} 买下《${tile.name}》（-$${price}）`, 'buy');
     finishMove(room, player);
     broadcast(room);
   });
@@ -1421,6 +1475,7 @@ io.on('connection', (socket) => {
     const passedTile = BOARD[room.pendingBuy.tileId];
     room.pendingBuy = null;
     pushLog(room, `${player.name} 放弃了《${passedTile.name}》`);
+    pushEvent(room, `🙅 ${player.name} 放弃购买《${passedTile.name}》`, 'pass');
     finishMove(room, player);
     broadcast(room);
   });
@@ -1450,6 +1505,7 @@ io.on('connection', (socket) => {
       st.mortgaged = false;
       st.boughtAt = price;
       pushLog(room, `🏛️ ${player.name} 在交易站用 $${price} 买下《${tile.name}》`);
+      pushEvent(room, `🏛️ ${player.name} 在交易站用 $${price} 买下《${tile.name}》`, 'buy');
       room.lastEvent = {
         tileId: tile.id, at: Date.now(), kind: 'stationBuy',
         text: `交易站成交：$${price} 买下《${tile.name}》`,
@@ -1464,6 +1520,7 @@ io.on('connection', (socket) => {
       st.houses = 0; // 抢夺后等级清零
       st.mortgaged = false;
       pushLog(room, `🏛️ ${player.name} 花 $${price} 从 ${victim ? victim.name : '对手'} 手里抢走《${tile.name}》（等级清零）`);
+      pushEvent(room, `🏛️ ${player.name} 花 $${price} 从 ${victim ? victim.name : '对手'} 手中抢走《${tile.name}》`, 'snatch');
       room.lastEvent = {
         tileId: tile.id, at: Date.now(), kind: 'stationSnatch',
         text: `交易站抢地：$${price} 抢走《${tile.name}》，等级清零`,
@@ -1478,34 +1535,6 @@ io.on('connection', (socket) => {
   });
 
   /* ---- 【v10】周边商店：买道具（每次停留限买一件） ---- */
-  socket.on('game:shop', ({ item } = {}) => {
-    const { room, player } = ctx(socket);
-    if (!room || !player || !room.pendingShop) return;
-    if (room.pendingShop.playerId !== socket.id) return;
-    const priceOf = {
-      step: RULES.shopStepPrice,
-      demo: RULES.shopDemoPrice,
-      rob: RULES.shopRobPrice,
-    };
-    const nameOf = { step: '控步道具', demo: '拆迁道具', rob: '掠夺道具' };
-    if (item && priceOf[item]) {
-      const price = scaled(room, priceOf[item]);
-      if (player.money < price) return fail(socket, `现金不足（需要 $${price}）`);
-      player.money -= price;
-      player.items = player.items || { step: 0, demo: 0, rob: 0 };
-      player.items[item] += 1;
-      pushLog(room, `🛍️ ${player.name} 花 $${price} 买了 1 个${nameOf[item]}`);
-      room.lastEvent = {
-        tileId: room.pendingShop.tileId, at: Date.now(), kind: 'shopBuy',
-        text: `买到${nameOf[item]}（$${price}），库存 ${player.items[item]}`,
-      };
-    }
-    room.pendingShop = null;
-    room.phase = 'awaitEnd';
-    finishMove(room, player);
-    broadcast(room);
-  });
-
   /* ---- 【v10】道具使用：控步 / 拆迁 / 掠夺 ---- */
   socket.on('game:itemUse', ({ item, use, targetId, steps } = {}) => {
     const { room, player } = ctx(socket);
@@ -1524,6 +1553,7 @@ io.on('connection', (socket) => {
         const before = st.houses || 0;
         st.houses = Math.max(0, before - 1);
         pushLog(room, `🔨 ${player.name} 用拆迁道具把《${tile.name}》从 ${LEVEL_LABEL[before] || before + ' 级'} 拆成 ${LEVEL_LABEL[st.houses] || st.houses + ' 级'}，本次免租`);
+        pushEvent(room, `🔨 ${player.name} 拆迁《${tile.name}》：降至 ${LEVEL_LABEL[st.houses] || st.houses + ' 级'}，本次免租`, 'demo');
         room.lastEvent = {
           tileId: pd.tileId, at: Date.now(), kind: 'demo',
           text: `拆迁成功：《${tile.name}》降为 ${LEVEL_LABEL[st.houses] || st.houses + ' 级'}，本次免租`,
@@ -1562,6 +1592,7 @@ io.on('connection', (socket) => {
             target.money -= amt;
             player.money += amt;
             pushLog(room, `🪝 ${player.name} 掠夺 ${target.name} 现金 $${amt}`);
+            pushEvent(room, `🪝 ${player.name} 掠夺 ${target.name} 现金 $${amt}`, 'rob');
             room.lastEvent = {
               tileId: pr.tileId, at: Date.now(), kind: 'rob',
               text: `掠夺成功：从 ${target.name} 手里抢到 $${amt}`,
@@ -1573,6 +1604,7 @@ io.on('connection', (socket) => {
             room.tiles[id].owner = player.id;
             room.tiles[id].houses = 0;
             pushLog(room, `🪝 ${player.name} 掠夺 ${target.name} 的《${tile.name}》（等级清零）`);
+            pushEvent(room, `🪝 ${player.name} 抢走 ${target.name} 的《${tile.name}》`, 'rob');
             room.lastEvent = {
               tileId: id, at: Date.now(), kind: 'rob',
               text: `掠夺成功：抢走 ${target.name} 的《${tile.name}》，等级清零${before ? '（原 ' + (LEVEL_LABEL[before] || before + ' 级') + '）' : ''}`,
@@ -1596,6 +1628,7 @@ io.on('connection', (socket) => {
       player.items.step -= 1;
       target.forceSteps = n;
       pushLog(room, `🎯 ${player.name} 使用控步道具：${target.name} 下一步固定 ${n} 格`);
+      pushEvent(room, `🎯 ${player.name} 使用控步：${target.name} 下一步固定 ${n} 格`, 'item');
       room.lastEvent = {
         tileId: player.pos, at: Date.now(), kind: 'step',
         text: `控步生效：${target.name} 下一步固定走 ${n} 格`,
@@ -1771,6 +1804,7 @@ io.on('connection', (socket) => {
     from.money += trade.requestMoney - trade.offerMoney;
     player.money += trade.offerMoney - trade.requestMoney;
     pushLog(room, `🤝 ${from.name} 与 ${player.name} 完成交易`);
+    pushEvent(room, `🤝 ${from.name} 与 ${player.name} 完成一笔交易`, 'trade');
     room.trade = null;
     broadcast(room);
   });
@@ -1849,7 +1883,7 @@ function handleLeave(room, player, socket) {
     room.phase = 'lobby';
   }
   if (room.trade && (room.trade.fromId === player.id || room.trade.toId === player.id)) room.trade = null;
-  ['pendingStation', 'pendingShop', 'pendingDemo', 'pendingRob'].forEach((k) => {
+  ['pendingStation', 'pendingDemo', 'pendingRob'].forEach((k) => {
     if (room[k] && room[k].playerId === player.id) room[k] = null;
   });
   if (room.turn >= room.players.length) room.turn = 0;
@@ -1909,7 +1943,6 @@ function startGame(room) {
   room.pendingBuy = null;
   room.pendingUpgrade = null;
   room.pendingStation = null;
-  room.pendingShop = null;
   room.pendingDemo = null;
   room.pendingRob = null;
   room.debt = null;
