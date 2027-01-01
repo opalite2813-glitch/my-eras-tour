@@ -1693,6 +1693,30 @@ Alice 走进下台格，被送进后台：罚款 $200，暂停一回合
 
 ---
 
+## 26C. v19（v2.9.0）：按钮全部恢复 / 箭头直指下一步 / 下台播报写明原因
+
+### 26C.1 本轮三条需求与改法
+
+| # | 需求 | 改法（`public/index.html` / `server.js`） |
+| --- | --- | --- |
+| 1 | 所有被隐藏的按钮全部恢复显示，实色、完全不透明的黑色按键 | 删掉 `.vanish{opacity:0}` 隐身规则；`applyGhostUI()` 由「加 `.vanish`」改成「移除 `.vanish` + 清 `opacity`」的空操作；`#btn-roll / #btn-assets / #btn-trade / #btn-log` 统一 `background:#000;color:#fff;opacity:1;border:1px solid rgba(255,255,255,.32)`，掷骰按钮不再用粉色 `.primary` 底；`#logline` 也恢复常显 |
+| 2 | 棋子旁箭头直接指明下一步方向（上/下/左/右） | 新增 `tokenArrow(p)`：把 `tokenHeading(p)` 的方位角映射成字形 `↑ → ↓ ←`（不再旋转 ▲）；箭头改成黑底白箭头小圆标（`.token .dir` 1.5em 圆、1.5px 白描边），首掷前 `dir=0` 时不显示 |
+| 3 | 踩到下台地块入狱，播报写明「踩到下台地块，进入后台」 | `sendToJail` 文案改为 `👮 {玩家} {原因}，进入后台（罚款 $N，暂停一回合）`，`reason='tile'` 时原因为「踩到下台地块」；前端 `showFx` 的 `gotojail` 分支直接用 `e.text`，不再自己再拼一个 👮（旧版会变成「👮 👮 …」） |
+
+### 26C.2 实测数据（Chromium 1280×960 / 390px / 320px，两/三人局）
+
+```
+按钮：btn-roll / btn-assets / btn-trade / btn-log → opacity:1  background:rgb(0,0,0)  高 44px
+      390px 宽：378/122/122/122 px；320px 宽：308/99/99/99 px；scrollWidth = clientWidth（无横向滚动）
+箭头：A dir=-1 走到第 2 格 → 显示「←」；B dir=+1 走到第 30 格 → 显示「↓」；未掷骰的玩家无箭头
+下台：A 踩到「被请下台」→ lastEvent.kind=gotojail，reason=tile
+      播报「👮 A 踩到下台地块，进入后台（罚款 $200，暂停一回合）」
+      A: money 1800 → 1600，inJail=true，pos=22（后台格）
+JS 报错：0
+```
+
+---
+
 ## 9. 技术要点速览
 
 - **服务端权威**：所有金钱、位置、房产、抵押、交易状态都只在服务端内存里，每次变更广播完整 `state`，前端零状态、纯渲染。

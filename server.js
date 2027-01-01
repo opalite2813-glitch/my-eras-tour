@@ -878,9 +878,10 @@ function sendToJail(room, player, opts = {}) {
   /* 【v17】必须写明入狱原因：三连对子 / 抽到厄运卡 / 踩到下台地块 */
   let why = JAIL_REASON_TEXT[opts.reason] || JAIL_REASON_TEXT.other;
   if (opts.reason === 'card' && opts.cardTitle) why = `抽到厄运卡「${opts.cardTitle}」`;
+  /* 【v19】入狱播报固定格式：「谁 + 为什么 + 进入后台」+ 罚款/停回合说明 */
   const msg = why
-    ? `👮 ${player.name} ${why}，进入后台：罚款 $${fine}，暂停一回合`
-    : `👮 ${player.name} 进入后台：罚款 $${fine}，暂停一回合`;
+    ? `👮 ${player.name} ${why}，进入后台（罚款 $${fine}，暂停一回合）`
+    : `👮 ${player.name} 进入后台（罚款 $${fine}，暂停一回合）`;
   pushLog(room, msg);
   if (!opts.keepEvent) pushEvent(room, msg, 'jail');
   if (opts.lastEvent !== false) {

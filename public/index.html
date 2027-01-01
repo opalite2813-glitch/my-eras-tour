@@ -467,14 +467,19 @@ input:focus{border-color:var(--pink)}
   z-index:5;
 }
 .token.active{box-shadow:0 0 0 2px rgba(255,255,255,.55),0 2px 10px rgba(0,0,0,.6)}
-/* 【v15】棋子旁的小箭头：直观显示本局行进方向（↺ 逆时针 / ↻ 顺时针） */
+/* 【v19】棋子旁的小箭头：直接写出下一步方向 ↑ ↓ ← → */
 .token .dir{
-  position:absolute;top:-.34em;right:-.34em;
-  font-size:.58em;line-height:1;font-weight:900;
-  color:#fff;text-shadow:0 0 3px #000,0 1px 3px #000;
-  transform-origin:50% 50%;
-  transition:transform .12s linear;
+  position:absolute;top:-.58em;right:-.58em;
+  font-size:.95em;line-height:1;font-weight:900;
+  color:#fff;
+  background:#000;
+  border:1.5px solid rgba(255,255,255,.85);
+  border-radius:50%;
+  width:1.5em;height:1.5em;
+  display:flex;align-items:center;justify-content:center;
+  text-shadow:0 1px 2px #000;
   pointer-events:none;
+  box-shadow:0 1px 4px rgba(0,0,0,.6);
 }
 .token .dir.hide{display:none}
 
@@ -833,9 +838,24 @@ input:focus{border-color:var(--pink)}
 
 /* ---- ① 隐身 UI：资金 / 掷骰 / 资产 / 交易 / 记录 全部纯黑 + 透明度 0，
         看不见但仍保留点击热区 ---- */
-.vanish{color:#000 !important;opacity:0 !important;}
-.vanish *{color:#000 !important;opacity:0 !important;background:none !important;border-color:transparent !important;box-shadow:none !important;text-shadow:none !important;}
-.vanish{cursor:pointer;}
+/* 【v19】不再有"隐身按钮"：掷骰 / 资产 / 交易 / 记录 全部恢复为实色纯黑按键 */
+.vanish{opacity:1 !important;visibility:visible !important;}
+#actions #btn-roll,
+#actions #btn-assets,
+#actions #btn-trade,
+#actions #btn-log{
+  background:#000 !important;
+  color:#fff !important;
+  opacity:1 !important;
+  border:1px solid rgba(255,255,255,.32) !important;
+  box-shadow:0 2px 10px rgba(0,0,0,.55) !important;
+}
+#actions #btn-roll{font-weight:800}
+#actions #btn-roll:active,
+#actions #btn-assets:active,
+#actions #btn-trade:active,
+#actions #btn-log:active{background:#0d0d0d !important}
+#logline{opacity:1 !important;color:rgba(255,255,255,.78) !important}
 #side.hud-hidden #players .pcard{pointer-events:auto}
 
 /* ---- ② 道具条（唯一保留可见的操作区） ---- */
@@ -2075,7 +2095,8 @@ function showFx(room) {
     cls = e.deck === 'luck' ? 'gain' : 'rent';
   } else if (e.kind === 'gotojail') {
     playDownAnim();
-    text = '👮 ' + e.text;
+    /* 【v19】服务端文案已带「谁 + 为什么 + 进入后台」，不要重复加 emoji */
+    text = e.text || ('👮 ' + (e.fromName || '') + ' 进入后台');
   } else if (e.kind === 'special') {
     text = (e.icon || '✨') + ' ' + e.text;
     cls = e.teleport ? 'gain' : '';
@@ -2268,15 +2289,15 @@ function renderActions() {
   applyGhostUI(true);
 }
 
-/* 【v10】隐身 UI：资金 / 掷骰 / 资产 / 交易 / 记录 全部纯黑 + 透明度 0，
-   看不见但点击热区仍在（需求 5）。开始游戏按钮保持可见，否则没法开局。 */
+/* 【v19】取消"隐身 UI"：所有按钮常显 + 实色纯黑不透明。
+   （旧版在开局后把掷骰/资产/交易/记录设成 opacity:0，只有热区看不见按钮） */
 function applyGhostUI(on) {
-  /* 【v11】players 不再隐身：资金必须清晰可见；只隐藏按钮类 UI */
-  const targets = ['logline', 'btn-roll', 'btn-assets', 'btn-trade', 'btn-log'];
-  targets.forEach((id) => {
+  void on;
+  ['logline', 'btn-roll', 'btn-assets', 'btn-trade', 'btn-log'].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
-    el.classList.toggle('vanish', !!on);
+    el.classList.remove('vanish');
+    el.style.opacity = '';
   });
 }
 
@@ -2395,6 +2416,17 @@ const STEP_MS = 110;                 /* 棋子每走一格的耗时（毫秒） 
 
 /* 【v16】棋子朝向：只用**一个箭头**，靠箭头指向表示前进方向（不区分正反问号）
  *  取「当前格 → 下一格」的网格位移，换算成角度：箭头默认朝上（▲），旋转到实际行进方向。 */
+/** 【v19】把方位角换算成"下一步往哪走"的直观箭头：↑ → ↓ ← */
+function tokenArrow(p) {
+  const ang = tokenHeading(p);
+  if (ang == null) return null;
+  const a = ((ang % 360) + 360) % 360;
+  if (a >= 315 || a < 45) return '↑';
+  if (a < 135) return '→';
+  if (a < 225) return '↓';
+  return '←';
+}
+
 function tokenHeading(p) {
   const dir = p.dir || 0;
   if (!dir) return null;
@@ -2408,10 +2440,10 @@ function tokenHeading(p) {
 }
 
 function paintToken(el, p, idx) {
-  const ang = tokenHeading(p);
+  /* 【v19】箭头不再靠旋转三角，直接用 ↑ ↓ ← → 指明下一步走向 */
+  const arrow = tokenArrow(p);
   el.innerHTML = '<span class="tnum">' + (p.token || idx + 1) + '</span>' +
-    '<span class="dir' + (ang == null ? ' hide' : '') + '"' +
-    (ang == null ? '' : ' style="transform:rotate(' + ang + 'deg)"') + '>▲</span>';
+    '<span class="dir' + (arrow == null ? ' hide' : '') + '">' + (arrow || '') + '</span>';
 }
 
 function renderTokens(instant) {
