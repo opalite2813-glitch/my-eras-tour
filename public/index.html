@@ -584,6 +584,41 @@ input:focus{border-color:var(--pink)}
 @keyframes rnOut{to{opacity:0;transform:rotate(-10deg) scale(.9)}}
 
 /* ==========================================================
+   【v21】「到你了」中央提示：轮到本人掷骰时弹出，1.5 秒自动收回
+   ========================================================== */
+#turn-toast{
+  position:fixed;inset:0;z-index:91;display:none;
+  align-items:center;justify-content:center;pointer-events:none;
+}
+#turn-toast.show{display:flex}
+#turn-toast .tt-card{
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  transform:rotate(-3deg);
+  animation:ttPop .4s cubic-bezier(.2,1.6,.4,1) both;
+}
+#turn-toast.out .tt-card{animation:ttOut .28s ease forwards}
+/* 提示出现时把中央常驻「名字」隐去，避免两层文字压在一起 */
+#board-center.tt-on .turn-name{opacity:0;transition:opacity .16s}
+#turn-toast .tt-card b{
+  font:900 clamp(46px,13vw,104px)/1 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  color:#fff;-webkit-text-stroke:4px #000;paint-order:stroke fill;
+  text-shadow:6px 6px 0 #000;
+  letter-spacing:.04em;
+}
+#turn-toast .tt-card span{
+  font:800 clamp(12px,3.4vw,16px)/1 -apple-system,"PingFang SC",sans-serif;
+  color:#0a0a0a;background:#f6e8c3;border:3px solid #000;
+  padding:5px 14px;border-radius:999px;transform:rotate(2deg);
+  box-shadow:3px 3px 0 #000;
+}
+@keyframes ttPop{
+  0%{opacity:0;transform:rotate(-14deg) scale(.5)}
+  62%{opacity:1;transform:rotate(2deg) scale(1.1)}
+  100%{opacity:1;transform:rotate(-3deg) scale(1)}
+}
+@keyframes ttOut{to{opacity:0;transform:rotate(-8deg) scale(.92)}}
+
+/* ==========================================================
    弹窗
    ========================================================== */
 #modal-root{position:fixed;inset:0;z-index:100;pointer-events:none}
@@ -1065,6 +1100,8 @@ input:focus{border-color:var(--pink)}
 <div id="broadcast"><div class="bc-head">EVENT FEED<span class="bc-sub">本回合动向</span></div><div class="bc-list"></div></div>
 
 <div id="roll-num"><div class="rn-inner"><span class="rn-pips"></span><b class="rn-total"></b></div></div>
+<!-- 【v21】轮到本人掷骰：页面正中央弹「到你了」 -->
+<div id="turn-toast"><div class="tt-card"><b>到你了</b><span>点骰子开始</span></div></div>
 <div id="modal-root"></div>
 <div id="card-stage"></div>
 <div id="fx"></div>
@@ -1703,6 +1740,8 @@ function render() {
   renderCenter();
   renderActions();
   renderTokens();
+  maybeTurnToast(room);
+  maybeEnterJail();
   renderLogline();
   refreshAssetsIfOpen();
   renderModals();
@@ -1719,15 +1758,34 @@ function maybePlayCard(room) {
   const c = App._pendingCard || (room && room.lastCard);
   if (!c || !c.at) return;
   if (c.at === App._lastCardAt) return;
-  /* 【v17】card:mine 比 state 先到：先确认"这次抽卡的棋局状态"已经到本地，
-     否则会在棋子还没走的时候就翻牌（旧 bug：卡面比棋子先出现） */
-  const recent = room && room.lastEvent;
-  if (!recent || !recent.at || recent.at < c.at - 30) { scheduleFxRetry(); return; }
-  /* 【v16】必须等棋子完全停在目标格，才播翻牌动画 */
-  if (!tokensSettled() || !fxGateOpen()) { scheduleFxRetry(); return; }
+  /* 【v20】丢弃过期卡面：本地收到超过 12s 还没播，说明这场抽卡早已过去 */
+  if (c._recvAt && Date.now() - c._recvAt > 12000) {
+    App._pendingCard = null;
+    return;
+  }
+  /* 【v20】时序修复：旧版要求 room.lastEvent.at >= c.at - 30，
+     可下一回合一开始服务端就把 lastEvent 清空，条件永远不成立 →
+     抽卡界面只能等到别人掷骰 / 操作产生新事件时才误触发。
+     现在改成比较「本地见过的最大事件时间」（state 一到就累加记录，
+     清空也不会丢），只要这次抽卡所属的状态包已经到过本地即可。 */
+  const seen = Math.max(App._maxEventAt || 0, (room && room.lastEvent && room.lastEvent.at) || 0);
+  if (seen < c.at - 30) { scheduleCardRetry(); return; }
+  /* 【v16】必须等棋子完全停在目标格，才播翻牌动画；
+     【v20】停稳立刻播，不再多等弹窗缓冲（320ms）——抽卡优先级最高 */
+  if (!tokensSettled() || !fxGateOpen(true)) { scheduleCardRetry(); return; }
   App._lastCardAt = c.at;
   if (App._pendingCard && App._pendingCard.at === c.at) App._pendingCard = null;
   playCardAnim(c);
+}
+
+/* 【v20】抽卡专用重试：不再和横幅共用 scheduleFxRetry，
+   否则前面还有一条带 notBefore 的公屏播报排队时，翻牌会被连带推迟 1~3 秒 */
+function scheduleCardRetry() {
+  clearTimeout(App._cardRetry);
+  App._cardRetry = setTimeout(function tick() {
+    if (!App._pendingCard || !App.room) return;
+    maybePlayCard(App.room);   // 条件仍不满足时会再排一次
+  }, 110);
 }
 
 function renderHeader() {
@@ -1868,7 +1926,8 @@ function renderCenter() {
   /* ---------- 对局中 ---------- */
   const c = currentP();
   const turnColor = c ? c.color : '#fff';
-  const turnText = c ? (c.id === App.myId ? '轮到你' : c.name) : '—';
+  /* 【v21】「轮到你」改成名字 +（你），避免和中央「到你了」提示重复 */
+  const turnText = c ? (c.name + (c.id === App.myId ? '（你）' : '')) : '—';
 
   /* 只在「结构不对」时重建一次：每次 state 都重刷 innerHTML 会把 3D 骰子的
      旋转状态一起冲掉，动画就会一顿一顿地重头开始 */
@@ -1909,6 +1968,8 @@ function renderCenter() {
   if (App._numShowing || App._moveHold) hint = '掷出点数，准备出发…';
   else if (room.phase === 'over') hint = '🎉 本局结束';
   else if (room.debt) hint = '资金不足：点棋盘下方空白处抵押资产';
+  /* 【v21】走到下台地块：先提示，停稳后再进后台 */
+  else if (room.pendingJail) hint = (room.pendingJail.name || '玩家') + ' 走到下台地块，停稳后进入后台…';
   else if (room.pendingBuy) hint = '有地块待决定：买下 or 放弃';
   else if (room.pendingUpgrade) hint = '回到自己地产：可盖房升级';
   else if (room.pendingStation) hint = '房产交易站：买闲置地 or 抢他人地';
@@ -2093,6 +2154,10 @@ function showFx(room) {
     /* 【v15】卡面动画只给抽卡者本人（走 card:mine），这里只出「谁抽到什么、发生了什么」的全局横幅 */
     text = e.publicText || e.text || '';
     cls = e.deck === 'luck' ? 'gain' : 'rent';
+  } else if (e.kind === 'tileJail') {
+    /* 【v21】先弹「走到下台」提示；棋子已停稳，随后才进后台 */
+    text = e.text || ('🚧 走到下台地块（' + (e.tileName || '') + '），随后进入后台');
+    cls = 'rent';
   } else if (e.kind === 'gotojail') {
     playDownAnim();
     /* 【v19】服务端文案已带「谁 + 为什么 + 进入后台」，不要重复加 emoji */
@@ -2124,6 +2189,47 @@ function showFx(room) {
   }
 
   if (text) pushFx(text, cls);
+}
+
+/* 【v21】走到下台地块：棋子停稳 + 「走到下台」提示播完后，通知服务端执行进后台。
+   多个客户端都会发，服务端用 pendingJail 判重，只执行一次。 */
+function maybeEnterJail() {
+  const room = App.room;
+  const pj = room && room.pendingJail;
+  if (!pj) return;
+  const key = pj.playerId + ':' + pj.at;
+  if (App._jailSent === key) return;
+  if (App._numShowing || App._moveHold || App._animCount) return;
+  App._jailSent = key;
+  setTimeout(() => {
+    const r = App.room;
+    if (!r || !r.pendingJail || r.pendingJail.at !== pj.at) return;
+    act('game:jailEnter', { playerId: pj.playerId });
+  }, 1600);
+}
+
+/* 【v21】轮到本人掷骰 → 页面正中央弹「到你了」 */
+function maybeTurnToast(room) {
+  const box = $('turn-toast');
+  if (!box) return;
+  if (!room || !room.started || room.phase !== 'awaitRoll' || room.debt) return;
+  const c = currentP();
+  if (!c || c.id !== App.myId) return;
+  const key = room.turn + ':' + (room.rollSeq || 0) + ':' + (room.rounds || 0);
+  if (App._turnToastKey === key) return;
+  App._turnToastKey = key;
+  box.classList.remove('show', 'out');
+  void box.offsetWidth;
+  box.classList.add('show');
+  const centerEl = $('board-center');
+  if (centerEl) centerEl.classList.add('tt-on');
+  clearTimeout(App._turnToastT);
+  App._turnToastT = setTimeout(() => {
+    box.classList.remove('show');
+    box.classList.add('out');
+    if (centerEl) centerEl.classList.remove('tt-on');
+    setTimeout(() => box.classList.remove('out'), 300);
+  }, 1500);
 }
 
 /* ---------- 3D 骰子（v8）----------
@@ -2414,6 +2520,63 @@ function placeToken(el, pos, idx) {
 
 const STEP_MS = 110;                 /* 棋子每走一格的耗时（毫秒） */
 
+/* 【v21】动画计划：读服务端下发的移动轨迹（room.moves），
+ *  把「先走 N 格 → 再后退 M 格 → 传送」拆成一段段逐格播放。
+ *  这样骰子点数 = 实际经过的格子数，卡牌挪动也不会被方向公式算反。 */
+function planPath(room, p, fromPos) {
+  const len = room.tiles.length;
+  const traces = (room.moves || []).filter((m) => m.playerId === p.id);
+  if (!traces.length) return null;
+  const norm = (v) => (((v % len) + len) % len);
+  let cur = norm(fromPos);
+  const segs = [];
+  let total = 0;
+  traces.forEach((m) => {
+    const f = norm(m.from);
+    const t = norm(m.to);
+    if (f !== cur) return;
+    if (m.kind === 'jump' || !(m.steps > 0) || m.steps > 12) {
+      segs.push({ jumpTo: t });
+      cur = t;
+      return;
+    }
+    segs.push({ sign: m.sign >= 0 ? 1 : -1, steps: m.steps });
+    total += m.steps;
+    cur = t;
+  });
+  if (!segs.length || cur !== norm(p.pos || 0) || total > 24) return null;
+  const last = traces[traces.length - 1];
+  return { segs, sig: traces.length + '|' + last.at + '|' + norm(p.pos || 0) };
+}
+
+/* 按段播放：jump 段直接落位，walk 段逐格走 */
+function runSegs(el, idx, segs, len, onDone) {
+  let k = 0;
+  const next = () => {
+    if (k >= segs.length) { onDone(); return; }
+    const seg = segs[k];
+    k += 1;
+    if (seg.jumpTo != null) {
+      el._pos = seg.jumpTo;
+      placeToken(el, seg.jumpTo, idx);
+      setTimeout(next, 70);
+      return;
+    }
+    const from = el._pos;
+    let i = 0;
+    const tick = () => {
+      i += 1;
+      const pos = (((from + i * seg.sign) % len) + len) % len;
+      el._pos = pos;
+      placeToken(el, pos, idx);
+      if (i < seg.steps) setTimeout(tick, STEP_MS);
+      else setTimeout(next, 30);
+    };
+    setTimeout(tick, 15);
+  };
+  next();
+}
+
 /* 【v16】棋子朝向：只用**一个箭头**，靠箭头指向表示前进方向（不区分正反问号）
  *  取「当前格 → 下一格」的网格位移，换算成角度：箭头默认朝上（▲），旋转到实际行进方向。 */
 /** 【v19】把方位角换算成"下一步往哪走"的直观箭头：↑ → ↓ ← */
@@ -2490,47 +2653,40 @@ function renderTokens(instant) {
       placeToken(el, p.pos, idx);
       return;
     }
-    if (el._pos !== p.pos && !el._animating) {
-      const from = el._pos;
-      const to = p.pos;
-      const len = room.tiles.length;
-      /* 【v15】按本局固定方向推导步数：dir=+1 索引递增（逆时针），dir=-1 索引递减（顺时针） */
-      const dir = p.dir || 1;
-      const steps = ((((to - from) * dir) % len) + len) % len;
-      if (steps === 0 || steps > 12) {
-        el._pos = to;
-        placeToken(el, to, idx);
-        return;
-      }
-      el._animating = true;
-      el._animStart = Date.now();
-      App._animCount = (App._animCount || 0) + 1;
-      let i = 0;
-      const tick = () => {
-        i += 1;
-        const pos = (((from + i * dir) % len) + len) % len;
-        el._pos = pos;
-        placeToken(el, pos, idx);
-        if (i < steps) {
-          setTimeout(tick, STEP_MS);
-        } else {
-          el._animating = false;
-          App._animCount = Math.max(0, (App._animCount || 1) - 1);
-          /* 【v9】棋子停稳 → 再等 MODAL_DELAY_MS 才允许弹窗 */
-          if (!App._animCount) {
-            App._modalReadyAt = Date.now() + MODAL_DELAY_MS;
-            render();
-            if (App.room) showFx(App.room);
-            setTimeout(() => {
-              if (!App.room) return;
-              render();
-              showFx(App.room);
-            }, MODAL_DELAY_MS + 30);
-          }
-        }
-      };
-      setTimeout(tick, 20);
+    if (el._animating) return;
+    const len = room.tiles.length;
+    const dir = p.dir || 1;
+    /* 【v21】优先按服务端轨迹走（点数 ↔ 格数严格一致）；
+       轨迹播过就跳过（避免同一段反复播），轨迹对不上才退回方向估算 */
+    const plan = planPath(room, p, el._pos);
+    if (plan && plan.sig === el._playedSig) return;
+    let segs = plan ? plan.segs : null;
+    if (plan) el._playedSig = plan.sig;
+    if (!segs) {
+      if (el._pos === p.pos) return;
+      const steps = ((((p.pos - el._pos) * dir) % len) + len) % len;
+      segs = (steps === 0 || steps > 12) ? [{ jumpTo: p.pos }] : [{ sign: dir, steps }];
     }
+    el._animating = true;
+    el._animStart = Date.now();
+    App._animCount = (App._animCount || 0) + 1;
+    runSegs(el, idx, segs, len, () => {
+      el._animating = false;
+      App._animCount = Math.max(0, (App._animCount || 1) - 1);
+      /* 【v9】棋子停稳 → 再等 MODAL_DELAY_MS 才允许弹窗 */
+      if (!App._animCount) {
+        App._modalReadyAt = Date.now() + MODAL_DELAY_MS;
+        render();
+        if (App.room) showFx(App.room);
+        maybeEnterJail();
+        setTimeout(() => {
+          if (!App.room) return;
+          render();
+          showFx(App.room);
+          maybeEnterJail();
+        }, MODAL_DELAY_MS + 30);
+      }
+    });
   });
 
   Object.keys(tokenEls).forEach((id) => {
@@ -3581,12 +3737,13 @@ function tokensSettled() {
   });
 }
 
-function fxGateOpen() {
+function fxGateOpen(skipModalBuffer) {
   if (!tokensSettled()) return false;                             /* 【v16】棋子还没走完，事件一律后置 */
   if (App._moveHold) return false;                                /* 还没开始走 */
   if (App._numShowing) return false;                              /* 涂鸦点数还在屏幕中央 */
   if (App._animCount > 0) return false;                           /* 还在走格 */
-  if (App._modalReadyAt && Date.now() < App._modalReadyAt) return false; /* 停稳后的缓冲 */
+  /* 【v20】抽卡动画传 true：棋子一停稳就翻牌，不多等 320ms 缓冲 */
+  if (!skipModalBuffer && App._modalReadyAt && Date.now() < App._modalReadyAt) return false;
   return true;
 }
 function scheduleFxRetry() {
@@ -3769,6 +3926,8 @@ socket.on('state', (state) => {
   /* 【v15】事件入队：lastEvent 会在下一回合开始时被清空，而横幅要等走格/弹窗结束才能播。
      所以在 state 一到就按 at 去重入队，showFx 消费队列，事件不会再丢。 */
   const ev = state && state.lastEvent;
+  /* 【v20】记录见过的最新事件时间：lastEvent 之后会被清空，抽卡时序不能再依赖它 */
+  if (ev && ev.at) App._maxEventAt = Math.max(App._maxEventAt || 0, ev.at);
   if (ev && ev.at && ev.at !== App._lastQAt) {
     App._lastQAt = ev.at;
     App._fxQ = App._fxQ || [];
@@ -3811,8 +3970,9 @@ socket.on('toast', (d) => toast(d.text, d.type === 'error'));
 /* 【v15】抽卡私有事件：只有抽卡的本人会收到，其他人永远收不到卡面内容 */
 socket.on('card:mine', (c) => {
   if (!c || !c.at) return;
+  c._recvAt = Date.now();          /* 【v20】本地到达时间，用于过期判断 */
   App._pendingCard = c;
-  maybePlayCard(App.room);
+  maybePlayCard(App.room);         /* 棋子若已停稳，立即翻牌 */
 });
 
 </script>

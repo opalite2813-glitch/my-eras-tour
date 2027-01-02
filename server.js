@@ -21,7 +21,8 @@ const PORT = process.env.PORT || 3000;
  * ============================================================ */
 const RULES = {
   startMoney: 1800, // 开局资金
-  passGoBonus: 0, // 【v18】经过 / 停留起点不再发钱（禁止无理由自动加资金）
+  jailEnterDelayMs: 6500, // 【v21】走到下台地块后先停稳提示「走到下台」，最迟这么久再进后台（客户端会提前确认）
+  passGoBonus: 500, // 【v20】每次经过 / 停在开场，立刻发放 $500（固定金额，不随通胀浮动）
   maxPlayers: 4, // 单房间玩家上限
   minPlayers: 2, // 最少几人可开局
   mortgageInterest: 0.12, // 赎回利息（12%）
@@ -595,6 +596,8 @@ function publicState(room) {
     debt: room.debt,
     trade: room.trade,
     winnerId: room.winnerId,
+    moves: (room.moves || []).slice(-12), // 【v21】移动轨迹：骰子点数 ↔ 实际走格数严格一致
+    pendingJail: room.pendingJail || null, // 【v21】先提示「走到下台」，再进后台
     lastEvent: room.lastEvent,
     lastCard: room.lastCard || null, // 【v9】抽卡动画独立事件（不会被落格结果覆盖）
     advanceAt: room.advanceAt || null, // 服务端排定的「下一位」时间戳
@@ -728,6 +731,7 @@ function advanceTurn(room) {
   room.pendingStation = null;
   room.pendingDemo = null;
   room.pendingRob = null;
+  room.pendingJail = null;
   room.debt = null;
   room.lastEvent = null;
   if (room.phase === 'over') return;
@@ -829,22 +833,62 @@ function endTurnAuto(room) {
 
 /* ---------------------------- 移动与落格 ---------------------------- */
 
+/** 【v21】移动轨迹：把「这一步实际走了几格、朝哪边」告诉前端，
+ *  棋子动画按轨迹逐格播，保证骰子点数 = 实际经过的格子数（卡牌挪动不会被算反） */
+function recordMove(room, player, from, to, kind, sign, steps) {
+  room.moves = room.moves || [];
+  room.moves.push({ playerId: player.id, from, to, kind, sign, steps, at: Date.now() });
+  if (room.moves.length > 24) room.moves.shift();
+  return to;
+}
+
+/** 【v20】把本步的过起点奖励写进落格播报，避免玩家"钱多了却不知道为什么" */
+function noteGoBonusInLanding(room, player) {
+  const bonus = player.goBonus || 0;
+  if (!bonus) return;
+  player.goBonus = 0;
+  const ev = room.lastEvent;
+  if (!ev || !ev.text || /经过开场/.test(ev.text)) return;
+  const tail = `（本步经过开场，+$${bonus}）`;
+  ev.text += tail;
+  if (ev.publicText) ev.publicText += tail;
+}
+
+/** 【v20】经过开场奖励：每次踏入 0 号格（开场）立刻到账，固定 $500，不随通胀浮动 */
+function grantPassGo(room, player, laps = 1) {
+  const amount = RULES.passGoBonus * laps;
+  if (!amount) return 0;
+  player.money += amount;                       // 立刻发放，不等回合结束
+  player.goLaps = (player.goLaps || 0) + laps;  // 记录本步绕了几圈，落格播报会用
+  player.goBonus = (player.goBonus || 0) + amount;
+  pushLog(room, `💰 ${player.name} 经过开场，获得 $${amount}`);
+  pushEvent(room, `💰 ${player.name} 经过开场，获得 $${amount}`, 'go');
+  return amount;
+}
+
 function moveTo(room, player, target, collectGo) {
-  /* 【v18】经过开场不再发钱：资金只由「租金 / 卡牌 / 罚款 / 交易」等真实事件改变，
-     collectGo 参数保留只是为了兼容旧调用，行为已不再加钱。 */
-  void collectGo;
+  const from = player.pos;
   player.pos = target;
+  if (from !== target) recordMove(room, player, from, target, 'jump', 0, 0);
+  /* 【v20】卡牌「直接前进到某格」并声明 collectGo 时，同样算一次经过开场 */
+  if (collectGo && target !== from) grantPassGo(room, player, 1);
   return target;
 }
 
 function moveBy(room, player, steps) {
-  const from = player.pos;
   const len = boardLen(room);
-  let target = (from + steps) % len;
-  if (target < 0) target += len;
-  /* 【v18】只是走路：经过开场/任何格子都不会凭空加钱 */
-  player.pos = target;
-  return target;
+  const startPos = player.pos;
+  const sign = steps < 0 ? -1 : 1;
+  const n = Math.abs(steps);
+  let laps = 0;
+  /* 【v20】逐格推进：只有真的踏入开场格才发钱，凹进去的格照常逐格经过 */
+  for (let i = 0; i < n; i += 1) {
+    player.pos = (((player.pos + sign) % len) + len) % len;
+    if (player.pos === 0) laps += 1;
+  }
+  if (laps) grantPassGo(room, player, laps);
+  if (n) recordMove(room, player, startPos, player.pos, 'walk', sign, n);
+  return player.pos;
 }
 
 /** 【v15】按玩家本局固定方向走 steps 格：
@@ -857,6 +901,29 @@ function walk(room, player, steps) {
   return moveBy(room, player, steps * dir);
 }
 
+/* 【v21】「走到下台 → 停稳 → 进后台」两段式：
+ *  服务端先挂 pendingJail，客户端在棋子停稳后回 game:jailEnter，
+ *  这里再真正执行 sendToJail；客户端没回（掉线 / 关页面）时由看门狗兜底。 */
+function executeJailEnter(room) {
+  const pj = room.pendingJail;
+  if (!pj) return;
+  room.pendingJail = null;
+  clearTimeout(room._jailTimer);
+  room._jailTimer = null;
+  const player = playerOf(room, pj.playerId);
+  if (!player) { endTurnAuto(room); return; }
+  sendToJail(room, player, { reason: 'tile' });
+  broadcast(room);
+}
+
+function scheduleJailEnter(room) {
+  clearTimeout(room._jailTimer);
+  room._jailTimer = setTimeout(() => {
+    if (!room.pendingJail) return;
+    executeJailEnter(room);
+  }, RULES.jailEnterDelayMs);
+}
+
 /* 【v17】入狱原因 → 播报文案（必须写清「谁 + 为什么 + 结果」） */
 const JAIL_REASON_TEXT = {
   triple: '连续三次掷出对子',
@@ -867,7 +934,9 @@ const JAIL_REASON_TEXT = {
 
 function sendToJail(room, player, opts = {}) {
   /* 【v10】下台 = 停止一回合：进后台，下一次轮到自己时直接跳过 */
+  const jailFrom = player.pos;
   player.pos = jailIdOf(room);
+  if (jailFrom !== player.pos) recordMove(room, player, jailFrom, player.pos, 'jump', 0, 0);
   player.inJail = true;
   player.jailTurns = 0;
   player.jailDoubles = 0;
@@ -1014,25 +1083,38 @@ function resolveTile(room, player) {
   }
 
   if (tile.type === 'gotojail') {
-    /* 【v16】走到「下台」格 = 正常入狱：罚款 $200 + 暂停一回合 */
+    /* 【v21】先走到「下台」格停稳并弹提示，随后再执行进后台 */
+    room.pendingJail = {
+      playerId: player.id,
+      name: player.name,
+      tileId: tile.id,
+      tileName: tile.name,
+      fine: scaled(room, RULES.jailFine),
+      at: Date.now(),
+    };
+    room.phase = 'awaitJail';
     room.lastEvent = {
       tileId: tile.id,
       at: Date.now(),
-      kind: 'gotojail',
+      kind: 'tileJail',
       tileName: tile.name,
-      amount: RULES.jailFine,
-      text: `${player.name} 走进下台格，被送进后台：罚款 $${RULES.jailFine}，暂停一回合`,
+      text: `${player.name} 走到下台地块（${tile.name}），停在这里，随后进入后台`,
     };
-    sendToJail(room, player, { reason: 'tile' });
+    pushLog(room, `🚧 ${player.name} 走到下台地块（${tile.name}）`);
+    pushEvent(room, `🚧 ${player.name} 走到下台地块（${tile.name}）`, 'jailTile');
+    scheduleJailEnter(room);
     return;
   }
 
   if (tile.type === 'go') {
-    /* 【v18】停在开场不再发钱，只是一句播报 */
+    /* 【v20】停在开场：经过奖励已在移动时到账，这里只把金额播报清楚 */
+    const bonus = player.goBonus || 0;
     room.lastEvent.kind = 'go';
-    room.lastEvent.amount = 0;
-    room.lastEvent.text = `${player.name} 停在开场（Eras Tour 开场不发资金）`;
-    pushLog(room, `${player.name} 停在开场，原地休整（不加钱）`);
+    room.lastEvent.amount = bonus;
+    room.lastEvent.text = bonus
+      ? `${player.name} 停在开场，获得 $${bonus}（经过开场奖励）`
+      : `${player.name} 停在开场`;
+    player.goBonus = 0;
     return;
   }
 
@@ -1260,11 +1342,13 @@ function drawCard(room, player, deck) {
   if (e.type === 'moveTo') {
     moveTo(room, player, e.tile, e.collectGo);
     resolveTile(room, player);
+    noteGoBonusInLanding(room, player);
     return;
   }
   if (e.type === 'moveBy') {
     walk(room, player, e.steps); // 【v15】相对本局固定方向
     resolveTile(room, player);
+    noteGoBonusInLanding(room, player);
     return;
   }
   if (e.type === 'collectAll') {
@@ -1318,6 +1402,8 @@ function drawEvent(room, player) { drawCard(room, player, null); }
  */
 function finishMove(room, player) {
   if (room.phase === 'over') return;
+  /* 【v21】走到下台地块：等「走到下台」提示播完（客户端确认）后再进后台 */
+  if (room.pendingJail) { room.phase = 'awaitJail'; return; }
   if (room.pendingBuy) { room.phase = 'awaitBuy'; return; }
   if (room.pendingUpgrade) { room.phase = 'awaitUpgrade'; return; }
   if (room.pendingDemo) { room.phase = 'awaitDemo'; return; }
@@ -1363,6 +1449,8 @@ function doRoll(room, player) {
   }
   room.dice = [d1, d2];
   room.rollSeq = (room.rollSeq || 0) + 1; // 掷骰序号：前端动画时序靠它对齐
+  player.goBonus = 0;                     // 【v20】本步经过开场的累计奖励，逐回合清零
+  room.moves = [];                        // 【v21】本次掷骰的移动轨迹（前端据此逐格播动画）
   const isDouble = !forced && d1 === d2;
   const total = d1 + d2;
 
@@ -1407,6 +1495,7 @@ function doRoll(room, player) {
   pushLog(room, `${player.name} 掷出 ${d1} + ${d2} = ${total}`);
   walk(room, player, total); // 【v15】按本局固定方向逐格前进（内凹段也会逐格经过）
   resolveTile(room, player);
+  noteGoBonusInLanding(room, player);  // 【v20】经过开场的 $500 写进落格播报
   finishMove(room, player);
 }
 
@@ -1589,6 +1678,16 @@ io.on('connection', (socket) => {
     if (room.debt) return fail(socket, '请先处理债务');
     doRoll(room, player);
     broadcast(room);
+  });
+
+  /* ---- 【v21】下台地块：棋子已停稳 → 现在才真正进后台 ---- */
+  socket.on('game:jailEnter', (payload) => {
+    const { room, player } = ctx(socket);
+    if (!room || !player) return;
+    const pj = room.pendingJail;
+    if (!pj) return;
+    if (payload && payload.playerId && payload.playerId !== pj.playerId) return;
+    executeJailEnter(room);
   });
 
   /* ---- 买地 ---- */
@@ -2098,6 +2197,8 @@ function startGame(room) {
   room.pendingStation = null;
   room.pendingDemo = null;
   room.pendingRob = null;
+  room.pendingJail = null;
+  room.moves = [];
   room.debt = null;
   room.trade = null;
   room.winnerId = null;
